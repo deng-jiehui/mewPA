@@ -1,0 +1,280 @@
+import { Fragment, useState } from 'react'
+import {
+  ArrowUpRight,
+  BookmarkPlus,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  Feather,
+  Globe2,
+  History,
+  Info,
+  RefreshCw,
+  SlidersHorizontal,
+  ThumbsDown,
+  ThumbsUp,
+  X,
+  Wallet,
+} from 'lucide-react'
+import type { Evidence, Habit, Turn } from '../core/state'
+import { stateLabel } from '../core/agent'
+import { habits, observeFeedback, supports, topics } from '../core/routines'
+import { learn } from '../core/memory'
+import { safeLink } from '../core/search'
+import { Sheet, type Screen } from './kit'
+
+export function SourceLink({ e, index }: { e: Evidence; index: number }) {
+  const href = safeLink(e.url)
+  return (
+    <a className="source-link" rel="noreferrer noopener" target="_blank" href={href || undefined}>
+      <div className="meta">
+        <span className="source-no">{index + 1}</span>
+        <span className="domain">{e.host}</span>
+        <span>{e.engine}</span>
+        <ExternalLink size={14} />
+      </div>
+      <b>{e.title}</b>
+      <p>{e.snippet}</p>
+      {e.date && <small>{e.date}</small>}
+    </a>
+  )
+}
+
+function CitedAnswer({ turn }: { turn: Turn }) {
+  return (
+    <div className="answer-body">
+      {turn.answer.split(/(\[\d+\])/g).map((s, i) => {
+        const ref = /^\[(\d+)\]$/.exec(s)
+        const source = ref && turn.evidence[Number(ref[1]) - 1]
+        if (source) {
+          const href = safeLink(source.url)
+          if (href)
+            return (
+              <a
+                key={i}
+                aria-label={'来源 ' + ref![1] + ' ' + source.title}
+                className="citation"
+                href={href}
+                rel="noreferrer noopener"
+                target="_blank"
+              >
+                {ref![1]}
+              </a>
+            )
+        }
+        return <Fragment key={i}>{s}</Fragment>
+      })}
+    </div>
+  )
+}
+export interface TurnProps extends Screen {
+  turn: Turn
+  go: (action: NonNullable<Turn['action']>, text: string) => void
+  retry?: () => void
+  saved: boolean
+  web?: boolean
+}
+export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web }: TurnProps) {
+  const [sheet, setSheet] = useState<'habit' | 'trace' | 'sources'>()
+  const notes = v.memories.filter((n) => t.trace.notes.includes(n.id))
+  const applied = v.routines.filter((r) => t.trace.applied.includes(r.id))
+  const canLearn =
+    saved && !t.feedback && !t.localOnly && v.settings.evolve && t.trace.method !== 'device'
+  function feedback(val: Habit | 'ok' | 'bad') {
+    setSheet(undefined)
+    void change((v) => {
+      const actual = v.chats.flatMap((c) => c.turns).find((z) => z.id === t.id)
+      if (!actual) throw Error('找不到这轮对话')
+      observeFeedback(v, actual, val)
+    }).then(
+      (ok) =>
+        ok &&
+        toast(
+          val === 'ok'
+            ? '收到你的认可'
+            : val === 'bad'
+              ? applied.length
+                ? '已回退本次习惯'
+                : '已标记这次回答'
+              : '下次同类问题会试用这一调整',
+        ),
+    )
+  }
+  async function confirm(save: boolean) {
+    const ok = await change((s) => {
+      const actual = s.chats.flatMap((c) => c.turns).find((z) => z.id === t.id)
+      if (!actual?.suggestion || actual.suggestedState) throw Error('这条信息已处理')
+      if (save) {
+        if (!s.settings.memory) throw Error('请先开启长期记忆')
+        const note = learn(s, actual.suggestion, Date.now(), 'confirmed', { sourceTurn: actual.id })
+        actual.trace.notes = [note.id]
+      }
+      actual.suggestedState = save ? 'saved' : 'dismissed'
+    })
+    if (ok) toast(save ? '已加入记忆' : '不会加入记忆')
+  }
+  const actionLabels = {
+    ledger: '打开月簿',
+    settings: '打开设置',
+    memory: '管理记忆',
+    history: '查看对话',
+    remember: '确认记忆',
+    clear: '清除',
+  }
+  return (
+    <div className="answer">
+      {!web && (
+        <div className="answer-head">
+          <img src="./icons/mark.svg" alt="" />
+          小喵 <span>{stateLabel(t)}</span>
+        </div>
+      )}
+      <CitedAnswer turn={t} />
+      {t.suggestion && saved && !t.suggestedState && (
+        <div className="note-proposal">
+          <b>
+            <BookmarkPlus size={16} /> 候选记忆
+          </b>
+          <p>{t.suggestion}</p>
+          <div className="action-row">
+            <button className="emphasis" onClick={() => confirm(true)}>
+              <Check />
+              记住
+            </button>
+            <button onClick={() => confirm(false)}>
+              <X />
+              忽略
+            </button>
+          </div>
+        </div>
+      )}
+      {t.suggestedState && <small>{t.suggestedState === 'saved' ? '已加入记忆' : '已忽略'}</small>}
+      {t.action && t.action !== 'remember' && (
+        <button className="soft-btn to-next" onClick={() => go(t.action!, t.question)}>
+          {t.action === 'ledger' ? (
+            <Wallet size={17} />
+          ) : t.action === 'history' ? (
+            <History size={17} />
+          ) : null}
+          {actionLabels[t.action]}
+          <ArrowUpRight size={15} />
+        </button>
+      )}
+      {t.evidence.length > 0 && !web && (
+        <button className="source-toggle" onClick={() => setSheet('sources')}>
+          <Globe2 size={16} />
+          {t.evidence.length} 条来源 <ChevronRight size={14} />
+        </button>
+      )}
+      {t.trace.warnings.length > 0 && <p className="fine">{t.trace.warnings.join('。')}</p>}
+      <div className="actions">
+        <button
+          aria-label="复制回答"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(t.answer)
+              toast('已复制')
+            } catch {
+              toast('请长按回答手动复制')
+            }
+          }}
+        >
+          <Copy />
+        </button>
+        {canLearn && (
+          <>
+            <button aria-label="有帮助" onClick={() => feedback('ok')}>
+              <ThumbsUp />
+            </button>
+            <button aria-label="不合适" onClick={() => feedback('bad')}>
+              <ThumbsDown />
+            </button>
+            <button aria-label="调整回答习惯" onClick={() => setSheet('habit')}>
+              <SlidersHorizontal />
+              调整
+            </button>
+          </>
+        )}
+        {t.feedback && (
+          <span>
+            {t.feedback === 'ok' ? '已认可' : t.feedback === 'bad' ? '不合适' : habits[t.feedback].label}
+          </span>
+        )}
+        {retry && (
+          <button aria-label="重新回答" onClick={retry}>
+            <RefreshCw />
+          </button>
+        )}
+        <button className="more" onClick={() => setSheet('trace')}>
+          <Info />
+          依据
+        </button>
+      </div>
+      {sheet === 'habit' && (
+        <Sheet title="下次怎么回答？" onClose={() => setSheet(undefined)}>
+          <p className="fine">只在「{topics[t.topic]}」场景试用，可在成长页回退。</p>
+          {(Object.keys(habits) as Habit[])
+            .filter((h) => supports(t.topic, h))
+            .map((h) => (
+              <button key={h} className="line-link" onClick={() => feedback(h)}>
+                {habits[h].label}
+                <ChevronRight size={16} />
+              </button>
+            ))}
+        </Sheet>
+      )}
+      {sheet === 'sources' && (
+        <Sheet title="联网来源" onClose={() => setSheet(undefined)}>
+          <div className="meta">
+            <Globe2 size={14} />
+            {new Date(t.trace.at).toLocaleString('zh-CN')} · {t.evidence.length} 条
+          </div>
+          {t.evidence.map((s, i) => (
+            <SourceLink e={s} index={i} key={s.url} />
+          ))}
+        </Sheet>
+      )}
+      {sheet === 'trace' && (
+        <Sheet title="这次回答的依据" onClose={() => setSheet(undefined)}>
+          <p className="meta">
+            <Feather size={15} />
+            {stateLabel(t)} · {new Date(t.at).toLocaleString('zh-CN')}
+          </p>
+          <h3>引用的记忆</h3>
+          {notes.length ? (
+            notes.map((n) => (
+              <p className="fine" key={n.id}>
+                {n.text}
+              </p>
+            ))
+          ) : (
+            <p className="fine">没有引用长期记忆</p>
+          )}
+          <h3>采用的习惯</h3>
+          <p className="fine">
+            {applied.map((h) => habits[h.rule].label).join('、') || '没有应用额外习惯'}
+          </p>
+          <h3>联网检索</h3>
+          <p className="fine">{t.trace.queries.join(' · ') || '没有向搜索源发送请求'}</p>
+          {t.trace.channels.map((ch, i) => (
+            <div className="meta split" key={i}>
+              <span>{ch.name}</span>
+              <span>{ch.ok ? ch.count + ' 条候选' : '不可用'}</span>
+            </div>
+          ))}
+          {t.trace.method === 'grounded' && (
+            <p className="fine">已检查引用编号和部分数字、文本对应关系。需要准确判断时请核对原网页。</p>
+          )}
+          {t.evidence.length > 0 && (
+            <button className="line-link" onClick={() => setSheet('sources')}>
+              核对来源
+              <ChevronDown size={16} />
+            </button>
+          )}
+        </Sheet>
+      )}
+    </div>
+  )
+}

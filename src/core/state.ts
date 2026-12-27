@@ -1,0 +1,119 @@
+export type Mode = 'auto' | 'web' | 'deep' | 'local'
+export type Topic = 'chat' | 'research' | 'writing' | 'plan'
+export type Habit = 'brief' | 'detail' | 'steps' | 'sources' | 'official'
+export type Source = 'manual' | 'chat' | 'confirmed'
+export type NoteType = 'profile' | 'preference' | 'goal' | 'fact'
+export interface Memory {
+  id: string
+  family: string
+  text: string
+  slot: string
+  type: NoteType
+  created: number
+  ended?: number
+  until?: number
+  source: Source
+  sourceTurn?: string
+  pinned: boolean
+}
+export interface Evidence {
+  url: string
+  title: string
+  host: string
+  snippet: string
+  engine: string
+  date?: string
+  kind: 'excerpt' | 'summary' | 'paper' | 'news'
+}
+export interface Trace {
+  queries: string[]
+  channels: { name: string; count: number; ok: boolean }[]
+  at: number
+  notes: string[]
+  applied: string[]
+  warnings: string[]
+  method: 'device' | 'extract' | 'model' | 'grounded'
+}
+export interface Turn {
+  id: string
+  at: number
+  question: string
+  answer: string
+  topic: Topic
+  evidence: Evidence[]
+  trace: Trace
+  action?: 'ledger' | 'settings' | 'memory' | 'remember' | 'history' | 'clear'
+  suggestion?: string
+  suggestedState?: 'saved' | 'dismissed'
+  localOnly?: boolean
+  feedback?: 'ok' | 'bad' | Habit
+}
+export interface Chat {
+  id: string
+  at: number
+  turns: Turn[]
+}
+export interface Routine {
+  id: string
+  topic: Topic
+  rule: Habit
+  stage: 'trial' | 'active' | 'paused' | 'superseded' | 'reverted'
+  created: number
+  prior?: string
+  evidence: string[]
+  successes: string[]
+  failures: string[]
+}
+export interface Settings {
+  nickname: string
+  memory: boolean
+  evolve: boolean
+  history: boolean
+  allowRecallToModel: boolean
+  useModel: boolean
+  model: string
+  endpoint: string
+  search: 'public' | 'searxng' | 'tavily'
+  indexUrl: string
+  autoWeb: boolean
+}
+export interface Vault {
+  version: 1
+  revision: number
+  settings: Settings
+  chats: Chat[]
+  memories: Memory[]
+  routines: Routine[]
+}
+export const uid = () => crypto.randomUUID()
+export const emptyTrace = (now: number): Trace => ({
+  queries: [],
+  channels: [],
+  at: now,
+  notes: [],
+  applied: [],
+  warnings: [],
+  method: 'device',
+})
+export function fresh(): Vault {
+  return {
+    version: 1,
+    revision: 0,
+    settings: {
+      nickname: '',
+      memory: true,
+      evolve: true,
+      history: true,
+      allowRecallToModel: false,
+      useModel: false,
+      model: '',
+      endpoint: '',
+      search: 'public',
+      indexUrl: '',
+      autoWeb: true,
+    },
+    chats: [],
+    memories: [],
+    routines: [],
+  }
+}

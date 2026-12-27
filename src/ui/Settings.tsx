@@ -1,0 +1,301 @@
+import { useState } from 'react'
+import {
+  ShieldCheck,
+  Check,
+  CircleHelp,
+  Cpu,
+  Radio,
+  LockKeyhole,
+  Trash2,
+  ChevronDown,
+} from 'lucide-react'
+import { trustedEndpoint } from '../core/http'
+import { testModel, validateModel } from '../core/model'
+import { nativeLedger } from '../ledger/android-bridge'
+import { Toggle, Header, Sheet, errorMessage, type Screen } from './kit'
+
+export interface Keys {
+  modelKey: string
+  searchKey: string
+}
+interface Props extends Screen {
+  keys: Keys
+  saveKeys: (s: Keys) => void
+  close: () => void
+  reset: () => Promise<void>
+}
+export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Props) {
+  const [form, setForm] = useState({ ...v.settings })
+  const [secret, setSecret] = useState({ ...keys })
+  const [testing, setTesting] = useState(false)
+  const [result, setResult] = useState('')
+  const [confirm, setConfirm] = useState<'all' | 'history'>()
+  const set = (patch: Partial<typeof form>) => {
+    setForm((v) => ({ ...v, ...patch }))
+    setResult('')
+  }
+  async function save() {
+    try {
+      const clean = {
+        ...form,
+        nickname: form.nickname.trim().slice(0, 16),
+        model: form.model.trim(),
+        endpoint: form.endpoint.trim(),
+        indexUrl: form.indexUrl.trim(),
+      }
+      if (clean.useModel) validateModel(clean)
+      if (clean.endpoint) clean.endpoint = trustedEndpoint(clean.endpoint)
+      if (clean.indexUrl || clean.search === 'searxng') clean.indexUrl = trustedEndpoint(clean.indexUrl)
+      if (clean.search === 'tavily' && !secret.searchKey.trim())
+        throw Error('请提供本次使用的 Tavily 密钥')
+      if (
+        await change((s) => {
+          s.settings = clean
+        })
+      ) {
+        saveKeys({
+          modelKey: clean.useModel ? secret.modelKey.trim() : '',
+          searchKey: clean.search === 'tavily' ? secret.searchKey.trim() : '',
+        })
+        toast('已更新设置')
+        close()
+      }
+    } catch (e) {
+      setResult(errorMessage(e))
+    }
+  }
+  async function test() {
+    setResult('')
+    setTesting(true)
+    try {
+      await testModel(form, secret)
+      setResult('模型可以正常回答')
+    } catch (e) {
+      setResult('连接未成功。请检查接口、跨域权限、模型名和密钥。')
+    } finally {
+      setTesting(false)
+    }
+  }
+  return (
+    <div className="subscreen">
+      <Header close={close} title="设置">
+        <button className="text-btn" onClick={save} disabled={testing}>
+          <Check size={18} />
+          保存
+        </button>
+      </Header>
+      <div className="page body-pad">
+        <div className="panel">
+          <label className="form-line">
+            我的称呼
+            <input
+              autoComplete="off"
+              value={form.nickname}
+              placeholder="只在本机问候时显示"
+              maxLength={16}
+              onChange={(e) => set({ nickname: e.target.value })}
+            />
+          </label>
+        </div>
+        <h3 className="section-title">
+          <Cpu size={17} />
+          对话模型
+        </h3>
+        <div className="panel">
+          <Toggle
+            label="连接语言模型"
+            checked={form.useModel}
+            onChange={(useModel) => set({ useModel })}
+            hint="不连接也可使用记忆、网页检索和月簿"
+          />
+          {form.useModel && (
+            <>
+              <label className="form-line">
+                兼容接口地址
+                <input
+                  autoCapitalize="none"
+                  placeholder="https://你的服务/v1"
+                  autoComplete="off"
+                  inputMode="url"
+                  value={form.endpoint}
+                  onChange={(e) => {
+                    set({ endpoint: e.target.value })
+                    setSecret((s) => ({ ...s, modelKey: '' }))
+                  }}
+                />
+              </label>
+              <label className="form-line">
+                模型名
+                <input
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  placeholder="填写服务提供的模型标识"
+                  value={form.model}
+                  onChange={(e) => set({ model: e.target.value })}
+                />
+              </label>
+              <label className="form-line">
+                API 密钥 · 仅本次会话
+                <input
+                  type="password"
+                  name="session-model"
+                  autoComplete="new-password"
+                  placeholder="免密接口可留空"
+                  value={secret.modelKey}
+                  onChange={(e) => {
+                    setResult('')
+                    setSecret((s) => ({ ...s, modelKey: e.target.value }))
+                  }}
+                />
+              </label>
+              <Toggle
+                label="允许模型使用相关记忆"
+                hint="仅非联网对话会发送检索到的记忆。关闭后仍可本机查阅。"
+                checked={form.allowRecallToModel}
+                onChange={(allowRecallToModel) => set({ allowRecallToModel })}
+              />
+              <p className="fine">
+                开启后，当前问题和最多 3
+                轮普通模型对话会发往你的服务。联网回答会附上网页摘录。请使用支持浏览器跨域的可信 HTTPS
+                接口。服务商可能计费。
+              </p>
+              <button className="soft-btn" disabled={testing} onClick={test}>
+                {testing ? '连接中…' : '发送一条测试消息'}
+              </button>
+            </>
+          )}
+        </div>
+        <h3 className="section-title">
+          <Radio size={17} />
+          联网搜索
+        </h3>
+        <div className="panel">
+          <Toggle
+            label="自动判断是否联网"
+            hint="公开事实和时效问题可向搜索源提交关键词，个人问题可在输入框选「仅本机」。"
+            checked={form.autoWeb}
+            onChange={(autoWeb) => set({ autoWeb })}
+          />
+          <label className="form-line">
+            网页索引
+            <select
+              value={form.search}
+              onChange={(e) => set({ search: e.target.value as typeof form.search })}
+            >
+              <option value="public">公开索引 · Mwmbl</option>
+              <option value="searxng">自建 SearXNG</option>
+              <option value="tavily">Tavily</option>
+            </select>
+          </label>
+          {form.search === 'searxng' && (
+            <label className="form-line">
+              索引根地址
+              <input
+                placeholder="https://你的搜索站点"
+                inputMode="url"
+                autoCapitalize="none"
+                autoComplete="off"
+                value={form.indexUrl}
+                onChange={(e) => set({ indexUrl: e.target.value })}
+              />
+            </label>
+          )}
+          {form.search === 'tavily' && (
+            <label className="form-line">
+              Tavily 密钥 · 仅本次会话
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={secret.searchKey}
+                onChange={(e) => setSecret((s) => ({ ...s, searchKey: e.target.value }))}
+              />
+            </label>
+          )}
+          <p className="fine">
+            按主题还会并发查询中英文百科、维基新闻或 Crossref。深搜会拆分问题，最多 8
+            次请求。索引可用性取决于网络和跨域设置。付费源可能按请求收费。
+          </p>
+        </div>
+        <h3 className="section-title">
+          <LockKeyhole size={17} />
+          本机隐私
+        </h3>
+        <div className="panel">
+          <Toggle
+            label="保留对话记录"
+            hint="本机最多保留 100 个会话，每个最近 120 轮。账单回答不写入聊天记录。"
+            checked={form.history}
+            onChange={(history) => set({ history })}
+          />
+          <p className="fine">
+            本机数据保存在此应用的存储空间，未提供云同步或额外的数据库加密。清除网站数据或卸载可能导致丢失，请先在月簿备份。
+          </p>
+          <button className="line-link red" onClick={() => setConfirm('history')}>
+            清空对话记录
+            <Trash2 size={17} />
+          </button>
+          <button className="line-link red" onClick={() => setConfirm('all')}>
+            抹除所有本机数据
+            <Trash2 size={17} />
+          </button>
+        </div>
+        <div className="panel guide">
+          <h3>
+            <ShieldCheck size={17} />
+            mewPA · 0.1
+          </h3>
+          <p>
+            {nativeLedger.available
+              ? '安卓安装版可在月簿内开启支付通知识别。'
+              : '在安卓 Chrome 中选择「安装应用」，或在 iPhone Safari 的分享菜单中选择「添加到主屏幕」。需要 HTTPS 站点。'}
+          </p>
+          <details>
+            <summary>
+              <CircleHelp size={15} />
+              数据与能力边界
+              <ChevronDown size={15} />
+            </summary>
+            <p>
+              模型不能直接读写账本或变更系统设置。账户密钥不会写入资料库，刷新后需重填。搜索摘录来自外部网页，关键事实请打开原文核对。应用不会代发消息、付款或操作账户。
+            </p>
+          </details>
+        </div>
+        {result && (
+          <p role="status" className="notice">
+            {result}
+          </p>
+        )}
+        <button className="primary" onClick={save} disabled={testing}>
+          保存设置
+        </button>
+      </div>
+      {confirm && (
+        <Sheet title="确认清除？" onClose={() => setConfirm(undefined)}>
+          <p>
+            {confirm === 'all'
+              ? '将永久删除这个设备中的账本、通知缓冲、记忆、对话、习惯和设置。不会删除导出文件。通知授权需另在系统设置中关闭。'
+              : '删除所有本机对话。已确认的个人记忆、习惯和账本仍会保留。'}
+          </p>
+          <button
+            className="primary danger"
+            onClick={async () => {
+              if (confirm === 'all') {
+                await reset()
+              } else if (
+                await change((s) => {
+                  s.chats = []
+                })
+              ) {
+                toast('对话已清空')
+                close()
+              }
+              setConfirm(undefined)
+            }}
+          >
+            确认删除
+          </button>
+        </Sheet>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'cn.mewpa.mobile'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'cn.mewpa.mobile'
+        minSdk 27
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+    sourceSets.main.assets.srcDirs = [file('../../dist')]
+    sourceSets.main.res.srcDirs += [layout.buildDirectory.dir('generated/mewpa/res').get().asFile]
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+def syncLauncherIcon = tasks.register('syncLauncherIcon', Copy) {
+    from file('../../dist/icons/icon-512.png')
+    into layout.buildDirectory.dir('generated/mewpa/res/mipmap-xxxhdpi')
+    rename { 'ic_launcher.png' }
+}
+tasks.named('preBuild').configure { dependsOn syncLauncherIcon }

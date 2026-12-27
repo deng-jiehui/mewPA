@@ -1,0 +1,747 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ArrowUp,
+  ArrowUpRight,
+  BookOpen,
+  Brain,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CirclePlus,
+  Compass,
+  Feather,
+  Flower2,
+  Globe2,
+  History,
+  LockKeyhole,
+  MessageCircle,
+  PanelTop,
+  Plus,
+  ScanSearch,
+  Search,
+  Settings2,
+  ShieldCheck,
+  Sparkles,
+  Square,
+  Trash2,
+  Wallet,
+  X,
+} from 'lucide-react'
+import { type Mode, type Turn, type Vault, uid } from './core/state'
+import { type DeviceVault } from './core/vault'
+import { runAgent, commitResult } from './core/agent'
+import { habits } from './core/routines'
+import { LedgerEngine, isLedgerAction } from './ledger/engine'
+import { nativeLedger } from './ledger/android-bridge'
+import { LedgerPage } from './ledger/LedgerPage'
+import { Empty, Header, IconButton, Sheet, errorMessage, type Page, when } from './ui/kit'
+import { ResponseView, SourceLink } from './ui/Turns'
+import { Memories, Growth } from './ui/Personal'
+import { Settings, type Keys } from './ui/Settings'
+import './styles.css'
+
+const ledger = new LedgerEngine()
+const account = 'device'
+const invoke = (op: string, payload?: unknown) => ledger.handle(account, op, payload)
+const tabs = [
+  ['chat', '助手', MessageCircle],
+  ['web', '搜索', Compass],
+  ['ledger', '月簿', Wallet],
+  ['memory', '记忆', Brain],
+  ['growth', '成长', Flower2],
+] as const
+const pageName: Record<Page, string> = {
+  chat: 'mewPA',
+  web: '联网搜索',
+  memory: '个人记忆',
+  ledger: '月簿',
+  growth: '成长',
+}
+const modes: Record<Mode, [string, string, typeof Sparkles]> = {
+  auto: ['自动', '按问题选择本机、搜索或已连接的模型', Sparkles],
+  web: ['联网', '检索公开资料并给出引用', Globe2],
+  deep: ['深搜', '拆分子问题，优先核对多个来源', ScanSearch],
+  local: ['仅本机', '不连接模型或检索服务', LockKeyhole],
+}
+const pageFromHash = () => tabs.find((t) => t[0] === location.hash.slice(1))?.[0] ?? 'chat'
+const newKeys = () => ({ modelKey: '', searchKey: '' })
+function Welcome({ nickname, start }: { nickname: string; start: (kind: string) => void }) {
+  const now = new Date()
+  const hour = now.getHours()
+  const greeting =
+    hour < 5 ? '夜深了' : hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好'
+  return (
+    <div className="welcome">
+      <div className="hero">
+        <div className="orbit" />
+        <img className="friend" src="./icons/friend.svg" alt="抱着星星的小喵" />
+        <div className="hero-copy">
+          <time>
+            {now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })}
+            <i />
+            {now.toLocaleDateString('zh-CN', { weekday: 'long' })}
+          </time>
+          <h2>
+            {greeting}
+            {nickname ? '，' + nickname : ''}
+            <span className="hello-dot">。</span>
+          </h2>
+          <p>今天想做点什么？</p>
+        </div>
+      </div>
+      <div className="quick">
+        <button onClick={() => start('search')}>
+          <span className="tile blue">
+            <Globe2 />
+          </span>
+          <span>
+            联网查资料<small>检索网页，核对来源</small>
+          </span>
+          <ArrowUpRight />
+        </button>
+        <button onClick={() => start('spend')}>
+          <span className="tile mint">
+            <Wallet />
+          </span>
+          <span>
+            看看本月花销<small>在本机汇总月簿记录</small>
+          </span>
+          <ArrowUpRight />
+        </button>
+        <button onClick={() => start('remember')}>
+          <span className="tile plum">
+            <Feather />
+          </span>
+          <span>
+            记住我的偏好<small>让下次回答更合心意</small>
+          </span>
+          <ArrowUpRight />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
+  const [v, setV] = useState(initial)
+  const [page, setPage] = useState<Page>(pageFromHash())
+  const [panel, setPanel] = useState<'history' | 'settings' | 'mode'>()
+  const [currentId, setId] = useState<string>(uid)
+  const [transient, setTransient] = useState<Turn[]>([])
+  const [privateMode, setPrivate] = useState(false)
+  const [keys, setKeys] = useState<Keys>(newKeys)
+  const [draft, setDraft] = useState('')
+  const [input, setInput] = useState('')
+  const [searchText, setSearchText] = useState('')
+  const [webTurn, setWebTurn] = useState<Turn>()
+  const [searchType, setSearchType] = useState('综合')
+  const [mode, setMode] = useState<Mode>('auto')
+  const [message, setMessage] = useState('')
+  const [pending, setPending] = useState<{ q: string; stage: string; web: boolean }>()
+  const [removing, setRemoving] = useState<string>()
+  const controller = useRef<AbortController | null>(null)
+  const broadcaster = useRef<BroadcastChannel | null>(null)
+  const toastTimer = useRef<number>(0)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const end = useRef<HTMLDivElement>(null)
+  const busy = !!pending
+  const toast = useCallback((s: string) => {
+    setMessage(s)
+    clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setMessage(''), 2900)
+  }, [])
+  const refresh = useCallback(
+    () =>
+      db
+        .load()
+        .then((s) => setV((old) => (old.revision > s.revision ? old : s)))
+        .catch(() => toast('本机资料读取失败')),
+    [db, toast],
+  )
+  const change = useCallback(
+    async (fn: (s: Vault) => void) => {
+      try {
+        const next = await db.change(fn)
+        setV((old) => (old.revision > next.revision ? old : next))
+        broadcaster.current?.postMessage(next.revision)
+        return true
+      } catch (e) {
+        toast(errorMessage(e))
+        return false
+      }
+    },
+    [db, toast],
+  )
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return
+    const channel = new BroadcastChannel('mewpa-state')
+    broadcaster.current = channel
+    channel.onmessage = () => {
+      controller.current?.abort()
+      setTransient([])
+      setWebTurn(undefined)
+      void refresh()
+    }
+    return () => channel.close()
+  }, [refresh])
+  useEffect(() => {
+    let syncing = false
+    const sync = async () => {
+      if (document.hidden || syncing || !nativeLedger.available) return
+      syncing = true
+      try {
+        const answer = (await invoke('sync', {})) as { added: number }
+        if (answer.added) toast('月簿已收到 ' + answer.added + ' 条新记录')
+      } catch {
+        toast('支付通知暂未同步，稍后可在月簿重试')
+      } finally {
+        syncing = false
+      }
+    }
+    const active = () => {
+      if (!document.hidden) {
+        void refresh()
+        void sync()
+      }
+    }
+    const back = () => {
+      setPage(pageFromHash())
+      setPanel(undefined)
+      setDraft('')
+    }
+    window.addEventListener('popstate', back)
+    window.addEventListener('ledger-notifications', sync)
+    document.addEventListener('visibilitychange', active)
+    void sync()
+    return () => {
+      window.removeEventListener('popstate', back)
+      window.removeEventListener('ledger-notifications', sync)
+      document.removeEventListener('visibilitychange', active)
+    }
+  }, [refresh, toast])
+  const chat = v.chats.find((c) => c.id === currentId)
+  const turns = [...(chat?.turns || []), ...transient].sort((a, b) => a.at - b.at)
+  const stored = webTurn && v.chats.flatMap((c) => c.turns).find((t) => t.id === webTurn.id)
+  useEffect(() => {
+    if (page === 'chat') end.current?.scrollIntoView({ block: 'end' })
+  }, [page, turns.length, pending?.stage])
+  useEffect(() => {
+    const node = inputRef.current
+    if (node) {
+      node.style.height = 'auto'
+      node.style.height = Math.min(106, node.scrollHeight) + 'px'
+    }
+  }, [input, page])
+  function navigate(to: Page, initialText = '') {
+    setPanel(undefined)
+    setDraft(initialText)
+    if (page !== to) {
+      history.pushState({ page: to }, '', location.pathname + location.search + '#' + to)
+      setPage(to)
+    }
+  }
+  function newChat(temporary = false, id: string = uid()) {
+    controller.current?.abort()
+    setId(id)
+    setTransient([])
+    setPrivate(temporary)
+    setInput('')
+    setMode('auto')
+    navigate('chat')
+  }
+  function go(action: NonNullable<Turn['action']>, text: string) {
+    if (action === 'ledger') navigate('ledger', isLedgerAction(text) ? text : '')
+    else if (action === 'settings' || action === 'history') setPanel(action)
+    else if (action === 'memory') navigate('memory')
+  }
+  const common = { v, change, toast }
+  async function send(raw: string, kind: Mode = mode, web = false) {
+    const q = raw.trim()
+    if (controller.current || !q) return
+    const request = new AbortController()
+    controller.current = request
+    const target = web ? uid() : currentId
+    const start = v.revision
+    const stage = (stage: string) => setPending({ q, stage, web })
+    stage('正在整理问题')
+    if (web) setWebTurn(undefined)
+    else setInput('')
+    try {
+      const result = await runAgent(v, q, {
+        mode: kind,
+        ...keys,
+        chat: target,
+        temporary: privateMode,
+        signal: request.signal,
+        step: stage,
+        ledger: (text, date) => ledger.answer(account, text, date),
+      })
+      if (request.signal.aborted) return
+      if (!result.volatile || result.write) {
+        const saved = await change((s) => {
+          if (start !== s.revision) throw Error('本机资料已更新，请重新发送')
+          commitResult(s, target, result)
+        })
+        if (!saved) {
+          if (!web) setInput(q)
+          return
+        }
+      }
+      if (web) setWebTurn(result.turn)
+      else if (result.volatile) setTransient((old) => [...old, result.turn].slice(-40))
+    } catch (e) {
+      if (!request.signal.aborted) {
+        toast(errorMessage(e))
+        if (!web) setInput(q)
+      }
+    } finally {
+      controller.current = null
+      setPending(undefined)
+    }
+  }
+  function search(raw = searchText) {
+    const clean = raw.trim()
+    if (clean)
+      void send(
+        clean + ({ 新闻: ' 新闻', 论文: ' 论文' }[searchType] || ''),
+        searchType === '深搜' ? 'deep' : 'web',
+        true,
+      )
+  }
+  function start(kind: string) {
+    if (kind === 'search') navigate('web')
+    if (kind === 'spend') void send('本月支出按分类统计', 'local')
+    if (kind === 'remember') {
+      if (privateMode || !v.settings.memory) {
+        toast('请先退出临时对话并开启长期记忆')
+        return
+      }
+      setInput('记住，')
+      inputRef.current?.focus()
+    }
+  }
+  async function reset() {
+    try {
+      controller.current?.abort()
+      if (nativeLedger.available) {
+        await nativeLedger.setEnabled(false)
+        await nativeLedger.clear()
+      }
+      await ledger.purge(account)
+      const next = await db.reset()
+      broadcaster.current?.postMessage(next.revision)
+      setKeys(newKeys())
+      setWebTurn(undefined)
+      setSearchText('')
+      setV(next)
+      newChat()
+      toast('本机数据已清除')
+    } catch {
+      toast('清除未完成，请检查月簿权限后重试')
+    }
+  }
+  const loading = pending && (
+    <div className="thinking" role="status">
+      <i />
+      <span>{pending.stage}</span>
+      <button onClick={() => controller.current?.abort()} aria-label="停止生成">
+        <Square size={14} />
+      </button>
+    </div>
+  )
+  const recent = v.chats
+    .flatMap((c) => c.turns)
+    .filter((t) => t.trace.queries.length > 0)
+    .slice(0, 8)
+  const ModeIcon = modes[mode][2]
+  const openChat = !!turns.length || pending?.web === false
+  return (
+    <div className={'shell ' + (page === 'chat' && !openChat ? 'home' : '')}>
+      <header className="bar">
+        {page === 'chat' && <img src="./icons/mark.svg" className="brand" alt="" />}
+        <h1>{pageName[page]}</h1>
+        {privateMode && <span className="tag">临时</span>}
+        {page === 'chat' && openChat && (
+          <IconButton
+            icon={CirclePlus}
+            label="新对话"
+            onClick={() => newChat(privateMode)}
+            disabled={busy}
+          />
+        )}
+        {(page === 'chat' || page === 'web') && (
+          <IconButton
+            icon={History}
+            label="对话历史"
+            onClick={() => setPanel('history')}
+            disabled={busy}
+          />
+        )}
+        <IconButton icon={Settings2} label="设置" disabled={busy} onClick={() => setPanel('settings')} />
+      </header>
+      {page === 'chat' && (
+        <>
+          <div className="page chat-log">
+            {!openChat ? (
+              <Welcome nickname={v.settings.nickname} start={start} />
+            ) : (
+              <>
+                {turns.map((t, i) => (
+                  <article className="turn" key={t.id}>
+                    <div className="question">{t.question}</div>
+                    <ResponseView
+                      {...common}
+                      turn={t}
+                      go={go}
+                      saved={!!chat?.turns.some((old) => old.id === t.id)}
+                      retry={
+                        i === turns.length - 1 && !busy && !t.localOnly && !t.action
+                          ? () => void send(t.question, t.trace.queries.length ? 'web' : mode)
+                          : undefined
+                      }
+                    />
+                  </article>
+                ))}
+                {pending && !pending.web && (
+                  <article className="turn">
+                    <div className="question">{pending.q}</div>
+                    {loading}
+                  </article>
+                )}
+                <div ref={end} />
+              </>
+            )}
+          </div>
+          <div className="composer-wrap">
+            {privateMode && (
+              <p className="private-hint">不保存对话，不读写记忆。联网和模型设置仍然生效。</p>
+            )}
+            <div className="composer">
+              <textarea
+                ref={inputRef}
+                aria-label="消息"
+                rows={1}
+                maxLength={3000}
+                placeholder="问我，或记下一件事…"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === 'Enter' &&
+                    !e.nativeEvent.isComposing &&
+                    !e.shiftKey &&
+                    !window.matchMedia('(pointer: coarse)').matches
+                  ) {
+                    e.preventDefault()
+                    void send(input)
+                  }
+                }}
+              />
+              <div className="compose-actions">
+                <button className="mode" onClick={() => setPanel('mode')}>
+                  <ModeIcon size={16} />
+                  {modes[mode][0]}
+                  <ChevronDown size={14} />
+                </button>
+                <button
+                  aria-pressed={privateMode}
+                  className={'temporary ' + (privateMode ? 'on' : '')}
+                  disabled={busy}
+                  onClick={() => {
+                    newChat(!privateMode)
+                    toast(privateMode ? '已恢复普通对话' : '已开启临时对话')
+                  }}
+                >
+                  <LockKeyhole size={15} />
+                  {privateMode ? '已临时' : '临时'}
+                </button>
+                <button
+                  className="send"
+                  aria-label={busy ? '取消请求' : '发送'}
+                  disabled={!busy && !input.trim()}
+                  onClick={() => (busy ? controller.current?.abort() : void send(input))}
+                >
+                  {busy ? (
+                    <Square size={17} fill="currentColor" />
+                  ) : (
+                    <ArrowUp size={23} strokeWidth={2.5} />
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+      {page === 'web' && (
+        <div className="page body-pad research">
+          <form
+            className="search-field web-search"
+            onSubmit={(e) => {
+              e.preventDefault()
+              search()
+            }}
+          >
+            <Search size={19} />
+            <input
+              aria-label="公开搜索词"
+              value={searchText}
+              placeholder="输入公开关键词或问题"
+              maxLength={180}
+              onChange={(e) => setSearchText(e.target.value)}
+              enterKeyHint="search"
+            />
+            {searchText && (
+              <button
+                type="button"
+                aria-label="清空搜索词"
+                onClick={() => {
+                  setSearchText('')
+                  setWebTurn(undefined)
+                }}
+              >
+                <X size={15} />
+              </button>
+            )}
+            <button
+              type="submit"
+              className="send"
+              aria-label="开始搜索"
+              disabled={!searchText.trim() || busy}
+            >
+              <ArrowUp size={19} />
+            </button>
+          </form>
+          <div className="chips">
+            {['综合', '深搜', '论文', '新闻'].map((x) => (
+              <button
+                type="button"
+                key={x}
+                className={searchType === x ? 'selected' : ''}
+                onClick={() => {
+                  setSearchType(x)
+                  setWebTurn(undefined)
+                }}
+                disabled={busy}
+              >
+                {x}
+              </button>
+            ))}
+          </div>
+          {pending?.web ? (
+            loading
+          ) : webTurn ? (
+            <>
+              <article className="panel result">
+                <div className="meta">
+                  <Globe2 size={16} />
+                  {webTurn.trace.method === 'grounded' ? '联网回答' : '检索摘要'} ·{' '}
+                  {webTurn.question.slice(0, 43)}
+                </div>
+                <ResponseView {...common} turn={stored || webTurn} go={go} saved={!!stored} web />
+              </article>
+              {webTurn.evidence.length > 0 && (
+                <>
+                  <div className="section-title">
+                    <h2>
+                      参考来源 <small>{webTurn.evidence.length}</small>
+                    </h2>
+                    <span className="fine">
+                      {new Date(webTurn.at).toLocaleTimeString('zh-CN', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}{' '}
+                      检索
+                    </span>
+                  </div>
+                  <div className="panel">
+                    {webTurn.evidence.map((s, i) => (
+                      <SourceLink key={s.url} e={s} index={i} />
+                    ))}
+                  </div>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="panel guide search-intro">
+                <div className="tile blue">
+                  <ScanSearch />
+                </div>
+                <h2>
+                  {
+                    {
+                      综合: '从网页找到出处',
+                      深搜: '拆开问题，多方核对',
+                      论文: '从原始出版记录出发',
+                      新闻: '只看有日期的报道',
+                    }[searchType]
+                  }
+                </h2>
+                <p>
+                  {searchType === '新闻'
+                    ? '默认只看最近 31 天。免密新闻源覆盖有限。'
+                    : '搜索词将提交给已启用的公开来源。不会附上你的个人记忆或账本。'}
+                </p>
+              </div>
+              <div className="section-title">
+                <h2>试着搜索</h2>
+              </div>
+              <div className="panel">
+                {['综合', '深搜', '论文', '新闻'].includes(searchType) &&
+                  (searchType === '深搜'
+                    ? ['比较木星和土星的直径', '对比北京和杭州的气候']
+                    : searchType === '论文'
+                      ? ['LongMemEval', 'Retrieval augmented generation']
+                      : searchType === '新闻'
+                        ? ['航天', '人工智能']
+                        : ['月球的平均半径是多少？', '杭州西湖', 'James Webb Space Telescope']
+                  ).map((q) => (
+                    <button
+                      key={q}
+                      className="line-link"
+                      onClick={() => {
+                        setSearchText(q)
+                        search(q)
+                      }}
+                    >
+                      <Search size={16} />
+                      {q}
+                      <ArrowUpRight size={16} />
+                    </button>
+                  ))}
+              </div>
+              {!!recent.length && !privateMode && v.settings.history && (
+                <>
+                  <div className="section-title">
+                    <h2>最近检索</h2>
+                  </div>
+                  <div className="panel">
+                    {recent.map((t) => (
+                      <button
+                        key={t.id}
+                        className="line-link"
+                        onClick={() => {
+                          setSearchText(t.question)
+                          setWebTurn(t)
+                        }}
+                      >
+                        <History size={17} />
+                        {t.question.slice(0, 44)}
+                        <ChevronRight size={16} />
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {page === 'memory' && <Memories {...common} />}
+      {page === 'growth' && <Growth {...common} />}
+      {page === 'ledger' && <LedgerPage invoke={invoke} initialText={draft} />}
+      <nav aria-label="主要功能">
+        {tabs.map(([id, label, Icon]) => (
+          <button key={id} aria-current={id === page ? 'page' : undefined} onClick={() => navigate(id)}>
+            <span>
+              <Icon size={22} strokeWidth={id === page ? 2.25 : 1.8} />
+            </span>
+            {label}
+          </button>
+        ))}
+      </nav>
+      {panel === 'settings' && (
+        <Settings
+          {...common}
+          keys={keys}
+          saveKeys={setKeys}
+          close={() => {
+            setPanel(undefined)
+            setWebTurn(undefined)
+            if (!v.settings.history) newChat()
+          }}
+          reset={reset}
+        />
+      )}
+      {panel === 'history' && (
+        <Sheet
+          title="对话历史"
+          onClose={() => {
+            setPanel(undefined)
+            setRemoving(undefined)
+          }}
+        >
+          <button className="line-link" onClick={() => newChat()}>
+            <Plus size={20} />
+            新建对话
+            <ChevronRight size={16} />
+          </button>
+          {!v.chats.length && (
+            <Empty title="还没有保留的对话" icon={MessageCircle}>
+              本机对话会显示在这里，临时对话和账目查询除外。
+            </Empty>
+          )}
+          {v.chats.map((c) => (
+            <div key={c.id} className="hist-row">
+              <button onClick={() => newChat(false, c.id)}>
+                <b>{c.turns[0].question}</b>
+                <small>
+                  {when(c.at)} · {c.turns.length} 轮
+                </small>
+              </button>
+              {removing === c.id ? (
+                <>
+                  <button
+                    className="red"
+                    onClick={() => {
+                      void change((s) => {
+                        s.chats = s.chats.filter((v) => v.id !== c.id)
+                      })
+                      if (c.id === currentId) newChat()
+                      setRemoving(undefined)
+                      setWebTurn(undefined)
+                    }}
+                  >
+                    删除
+                  </button>
+                  <IconButton icon={X} label="取消" onClick={() => setRemoving(undefined)} />
+                </>
+              ) : (
+                <IconButton icon={Trash2} label="删除对话" onClick={() => setRemoving(c.id)} />
+              )}
+            </div>
+          ))}
+        </Sheet>
+      )}
+      {panel === 'mode' && (
+        <Sheet title="回答方式" onClose={() => setPanel(undefined)}>
+          {(Object.keys(modes) as Mode[]).map((key) => {
+            const [label, hint, Icon] = modes[key]
+            return (
+              <button
+                key={key}
+                className="line-link mode-row"
+                onClick={() => {
+                  setMode(key)
+                  setPanel(undefined)
+                }}
+              >
+                <Icon size={20} />
+                <span>
+                  {label}
+                  <small>{hint}</small>
+                </span>
+                {mode === key && <Check size={18} />}
+              </button>
+            )
+          })}
+        </Sheet>
+      )}
+      {message && (
+        <div className="toast" role="status">
+          {message}
+        </div>
+      )}
+    </div>
+  )
+}

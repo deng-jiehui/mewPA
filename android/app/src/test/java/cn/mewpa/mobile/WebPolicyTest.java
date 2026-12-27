@@ -1,0 +1,38 @@
+package cn.mewpa.mobile;
+
+public final class WebPolicyTest {
+    private static int passed;
+
+    private static void check(boolean ok) {
+        if (!ok) throw new AssertionError("应用页来源检查失败 " + passed);
+        passed++;
+    }
+
+    public static void main(String[] args) {
+        String host = "https://appassets.androidplatform.net";
+        check(WebPolicy.isPage(host + "/index.html"));
+        check(WebPolicy.isPage(host + "/index.html#ledger"));
+        check(!WebPolicy.isPage(host + ".invalid/index.html"));
+        check(!WebPolicy.isPage("http://appassets.androidplatform.net/index.html"));
+        check(!WebPolicy.isPage(host + "@invalid/index.html"));
+        check(!WebPolicy.isPage(host + "/assets/index.html"));
+        check(!WebPolicy.isPage(host + "/icons/icon-512.png"));
+        check(!WebPolicy.isPage("javascript:alert(1)"));
+        check(!WebPolicy.isPage(null));
+        check("assets/main-B_9r.js".equals(WebPolicy.asset(host + "/assets/main-B_9r.js")));
+        check("icons/icon-512.png".equals(WebPolicy.asset(host + "/icons/icon-512.png")));
+        check(WebPolicy.asset(host + "/../local.properties") == null);
+        check(WebPolicy.asset(host + "/assets/%2e%2e/file.js") == null);
+        check(WebPolicy.asset(host + "/assets/evil.html") == null);
+        check(WebPolicy.asset("https://evil.com/index.html") == null);
+        check(WebPolicy.service("https://api.example.org:8443/pa", false));
+        check(!WebPolicy.service("https://api.example.org:8443/pa", true));
+        check(!WebPolicy.service("http://api.example.org/pa", false));
+        check(!WebPolicy.service("file:///etc/passwd", false));
+        check(!WebPolicy.service("https://account:pwd@example.org", false));
+        check(!WebPolicy.service(host + "/private", false));
+        check(!WebPolicy.service("https://appassets.androidplatform.net:8443/private", false));
+        check(!WebPolicy.service("https://evil.example.org/a.js", true));
+        System.out.println("应用来源检查通过 " + passed + " 项");
+    }
+}

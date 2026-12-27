@@ -1,0 +1,289 @@
+import { type Turn, type Memory, type Mode, type Vault, uid, emptyTrace } from './state'
+import { current, rankMemories, learn, detectNote, blocked } from './memory'
+import { choose, topicFor } from './routines'
+import { webSearch, avoidsWeb } from './search'
+import { askModel } from './model'
+import { bm25 } from './ranking'
+import type { Fetcher } from './http'
+
+export interface Session {
+  mode?: Mode
+  temporary?: boolean
+  now?: number
+  chat?: string
+  fetcher?: Fetcher
+  ledger: (text: string, date: Date) => Promise<string | null>
+  signal?: AbortSignal
+  modelKey?: string
+  searchKey?: string
+  step?: (s: string) => void
+}
+export interface Result {
+  turn: Turn
+  write?: string
+  volatile: boolean
+}
+
+const personalFinance =
+  /(?:我的?|上月|这月|昨天|今天|本月|最近|上周).{0,25}(账单|账本|花了|消费|支出|余额|转账|付款|开销|存款|流水|收入)|记(?:一笔|账|个账)|[付花]了?\s*\d+|账单明细|支付通知|月簿|我的财务|微信转账|支付宝转账|收款码|personal (?:bill|expense)/i
+const memoryAsk =
+  /你记得|我的(?:名字|喜好|偏好|职业|目标|习惯|计划|忌口|家乡|工作)|我(?:现在|之前|以前)?(?:是[谁誰]|叫什|住在?哪|喜欢什么|在哪个城市|不吃|有什[么麼])|我让你记住|我说过|记得我|记住了什么|what (?:is my|do you remember)|where do i live|my name\?/i
+const historyAsk =
+  /(?:上次|之前|以前|刚才).{0,12}(?:聊|讨论|提到|问过|说过|讲过|查过)|找回.{0,8}(?:对话|聊天记录)/
+const networkIntent =
+  /联网|上网|查一下|搜一下|搜搜|搜索|查查|来源|官网|现任|新发布|最新|今日新闻|近期|实时|网页|出处|核实|查证|文献|论文|检索|新闻|search the web|look up|latest|sources?\b/i
+const factual =
+  /^(?:什么是|介绍一下|科普|如何使用|什么叫|哪一年|谁发明|why |when |what |where |who )|(?:是(?:谁|什么|哪|多少)|什么时候|有多(?:远|高|大)|开放时间|区别|历史|有多少|始建|原理|诞生|人口|天气|海拔|发明者|首都|面积|直径|距离地球|时区|百科)/i
+const personal =
+  /我(?:的|家|叫|在|住|最|今天|昨天|计划|之前|最近|喜欢|刚才|上次)|个人资料|我们家|这个月花|my (?:address|name|home|phone|account)|our private/i
+export function isPrivateQuery(text: string) {
+  return blocked(text) || personalFinance.test(text) || personal.test(text)
+}
+export function stateLabel(t: Turn) {
+  return { device: '本机处理', extract: '联网摘录', model: '模型回答', grounded: '联网回答' }[
+    t.trace.method
+  ]
+}
+function quickRecall(v: Vault, q: string, now: number) {
+  const active = current(v, now)
+  if (!v.settings.memory) return []
+  if (/记住了什么|记得我什么|你记得什么|所有记忆|了解我什么/.test(q)) return active.slice(0, 12)
+  if (/我(?:以前|之前)/.test(q)) {
+    const today = rankMemories(v, q.replace(/以前|之前/, '现在'), now)
+    return v.memories
+      .filter((m) => m.ended !== undefined && today.some((a) => a.family === m.family))
+      .slice(0, 3)
+  }
+  const ranked = rankMemories(v, q, now)
+  const slot = /名字|我叫|我是谁/.test(q)
+    ? 'name'
+    : /住|城市/.test(q)
+      ? 'city'
+      : /职业|我的工作/.test(q)
+        ? 'job'
+        : null
+  if (slot) return ranked.filter((n) => n.slot === slot).slice(0, 1)
+  if (/喜欢|偏好/.test(q)) return ranked.filter((n) => n.type === 'preference')
+  return ranked
+}
+function localReply(q: string, notes: Memory[], today: Date) {
+  if (/^.{0,2}(?:今天|现在).{0,4}(?:星期|周几|几号|日期|几点|时间)/.test(q))
+    return today.toLocaleString('zh-CN', { dateStyle: 'full', timeStyle: 'short' })
+  if (/^(你好|您好|嗨|hello|hi|在吗|早上好|晚上好)[!！。？?\s]*$/i.test(q))
+    return '你好，我是小喵。你可以让我记住偏好、查找公开资料，或者问问这个月的钱花在哪儿了。'
+  if (notes.length) return '这些是你之前保存的相关信息：\n' + notes.map((n) => '· ' + n.text).join('\n')
+  return ''
+}
+function extract(t: Turn, short = false) {
+  return t.evidence
+    .slice(0, short ? 1 : 3)
+    .map((s, i) => {
+      const first = s.snippet.split(/(?<=[。！？])|(?<=\.)\s+/).find((x) => x.length >= 14) ?? s.snippet
+      const size = short ? 115 : 175
+      return (
+        s.title + '\n' + first.slice(0, size) + (first.length > size ? '…' : '') + ' [' + (i + 1) + ']'
+      )
+    })
+    .join('\n\n')
+}
+export async function runAgent(v: Vault, input: string, session: Session): Promise<Result> {
+  const question = input.trim()
+  if (!question || question.length > 3000) throw Error('请输入 1 至 3000 字的内容')
+  const now = session.now ?? Date.now()
+  const date = new Date(now)
+  const mode = session.mode ?? 'auto'
+  const temp = !!session.temporary
+  const setup = v.settings
+  const turn: Turn = {
+    id: uid(),
+    at: now,
+    question,
+    answer: '',
+    topic: topicFor(question),
+    evidence: [],
+    trace: emptyTrace(now),
+  }
+  const trace = turn.trace
+  function finish(
+    text: string,
+    opts: { action?: Turn['action']; private?: boolean; write?: string } = {},
+  ): Result {
+    if (session.signal?.aborted) throw new DOMException('已取消', 'AbortError')
+    turn.answer = text
+    turn.action = opts.action
+    turn.localOnly = !!opts.private
+    return { turn, write: opts.write, volatile: !!opts.private || temp || !setup.history }
+  }
+  if (blocked(question))
+    return finish('这条消息可能包含私密凭据或身份信息。已停止处理，不会联网或保存。', { private: true })
+  const response = await session.ledger(question, date)
+  if (response || personalFinance.test(question))
+    return finish(response ?? '账本只在本机处理。请在月簿中记账，或问“本月支出多少”。', {
+      action: 'ledger',
+      private: true,
+    })
+  if (/^(?:请|帮我)?(?:忘记|忘掉|清除记忆|删除记忆|别再记住)/.test(question))
+    return finish('请在记忆页选择要删除的内容，确认后会一并清除它的历史版本。', {
+      action: 'memory',
+      private: true,
+    })
+  if (historyAsk.test(question)) {
+    if (temp || !setup.history) return finish('当前模式不读取历史对话。', { private: true })
+    const candidates = v.chats.flatMap((c) =>
+      c.turns.filter(
+        (t) => !t.localOnly && !t.suggestion && !t.trace.notes.length && !historyAsk.test(t.question),
+      ),
+    )
+    const words = question.replace(historyAsk, '').replace(/是什么|什么|那些|一个|的/g, '')
+    const scores = bm25(
+      words,
+      candidates.map((t) => t.question),
+    )
+    const hits = candidates
+      .map((t, i) => ({ t, score: scores[i] }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+    return finish(
+      hits.length
+        ? '找到这些过去的问题：\n' + hits.map((e) => '· ' + e.t.question.slice(0, 100)).join('\n')
+        : '没有找到匹配的历史对话。',
+      { action: 'history', private: true },
+    )
+  }
+  if (memoryAsk.test(question)) {
+    const notes = temp ? [] : quickRecall(v, question, now)
+    trace.notes = notes.map((m) => m.id)
+    if (temp || !setup.memory) return finish('当前模式不读取长期记忆。', { private: true })
+    return finish(
+      notes.length
+        ? '你之前告诉过我：\n' + notes.map((n) => '· ' + n.text).join('\n')
+        : '还没有对应的记忆。可以告诉我“记住，我……”',
+      { action: 'memory', private: true },
+    )
+  }
+  const note = detectNote(question)
+  if (note?.explicit) {
+    if (!setup.memory || temp) return finish('当前模式不写入记忆。', { private: true })
+    return finish('已记住：' + note.text + '。', { write: note.text, action: 'memory' })
+  }
+  if (/^(?:请|帮我)?(?:记住|不要记|别记|不用记)/.test(question))
+    return finish('未保存。请只提交一条简短的非敏感信息。', { private: true })
+  if (note && setup.memory && !temp) {
+    turn.suggestion = note.text
+    return finish('这条信息可以留到下次用。要存入你的个人记忆吗？', { action: 'remember' })
+  }
+  const offline = mode === 'local' || avoidsWeb(question)
+  const web =
+    !offline &&
+    (mode === 'web' ||
+      mode === 'deep' ||
+      (setup.autoWeb && networkIntent.test(question)) ||
+      (setup.autoWeb &&
+        !setup.useModel &&
+        factual.test(question) &&
+        !isPrivateQuery(question) &&
+        turn.topic === 'chat'))
+  if (web && isPrivateQuery(question))
+    return finish('这句话包含个人信息，未发送给搜索服务。请单独输入想查的公开关键词。', {
+      private: true,
+    })
+  if (web) turn.topic = 'research'
+  const rules = temp ? [] : choose(v, turn.topic, question)
+  const notes = temp ? [] : rankMemories(v, question, now)
+  const modelAllowed = !offline && setup.useModel
+  const memoryForModel = !web && modelAllowed && setup.allowRecallToModel ? notes : []
+  if (web) {
+    const result = await webSearch(question, setup, {
+      deep:
+        mode === 'deep' ||
+        rules.some((r) => r.rule === 'sources') ||
+        /对比|比较|交叉核对/.test(question),
+      official: rules.some((r) => r.rule === 'official') || /官网|官方/.test(question),
+      key: session.searchKey,
+      now,
+      step: session.step,
+      signal: session.signal,
+      fetcher: session.fetcher,
+    })
+    Object.assign(trace, {
+      channels: result.channels,
+      queries: result.queries,
+      warnings: result.warnings,
+    })
+    turn.evidence = result.evidence
+    if (!turn.evidence.length)
+      return finish(
+        result.channels.some((c) => c.ok)
+          ? '本次没有找到足够的公开证据。可以缩短关键词，或换一个检索源。'
+          : '检索源暂时没有响应，无法核实。请检查网络或调整搜索设置。',
+        { action: 'settings' },
+      )
+  }
+  if (modelAllowed) {
+    session.step?.('正在组织回答')
+    try {
+      const previous =
+        temp || !setup.history ? [] : (v.chats.find((c) => c.id === session.chat)?.turns ?? [])
+      const answer = await askModel(
+        setup,
+        session,
+        question,
+        previous,
+        memoryForModel,
+        rules,
+        turn.evidence,
+        date.toLocaleDateString('zh-CN'),
+      )
+      trace.method = web ? 'grounded' : 'model'
+      trace.notes = memoryForModel.map((n) => n.id)
+      trace.applied = rules.map((r) => r.id)
+      return finish(answer)
+    } catch (error) {
+      if (session.signal?.aborted) throw error
+      trace.warnings.push(
+        web ? '模型回答未核实，仅展示检索摘录' : '模型连接或生成未完成，请检查服务设置',
+      )
+    }
+  }
+  if (web) {
+    trace.method = 'extract'
+    trace.applied = rules
+      .filter((r) => ['sources', 'official', 'brief'].includes(r.rule))
+      .map((r) => r.id)
+    return finish(
+      extract(
+        turn,
+        rules.some((r) => r.rule === 'brief'),
+      ),
+    )
+  }
+  const answer = localReply(question, notes, date)
+  if (answer) {
+    trace.notes = notes.map((n) => n.id)
+    return finish(answer)
+  }
+  if (offline)
+    return finish('这次没有访问网络。本机可以查询账本、时间、记忆与历史对话。', { private: true })
+  return finish(
+    modelAllowed
+      ? '这次没能连接到模型。你仍可以在本机记账、保存偏好和联网搜索。'
+      : '自由对话需要连接语言模型。你也可以先使用本机记忆、月簿或联网搜索。',
+    { action: 'settings' },
+  )
+}
+
+export function commitResult(state: Vault, chatId: string, result: Result) {
+  const { turn, write, volatile } = result
+  if (write) {
+    if (!state.settings.memory) throw Error('记忆已关闭，未写入')
+    const m = learn(state, write, turn.at, 'chat', { sourceTurn: turn.id })
+    turn.trace.notes = [m.id]
+  }
+  if (volatile || !state.settings.history) return
+  const chat = state.chats.find((c) => c.id === chatId) ?? { id: chatId, at: turn.at, turns: [] }
+  if (chat.turns.some((t) => t.id === turn.id)) return
+  chat.at = turn.at
+  chat.turns = [...chat.turns, turn].slice(-120)
+  state.chats = [chat, ...state.chats.filter((c) => c.id !== chat.id)].slice(0, 100)
+}
