@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   ArrowUpRight,
-  BookOpen,
   Brain,
   Check,
   ChevronDown,
@@ -15,12 +14,10 @@ import {
   History,
   LockKeyhole,
   MessageCircle,
-  PanelTop,
   Plus,
   ScanSearch,
   Search,
   Settings2,
-  ShieldCheck,
   Sparkles,
   Square,
   Trash2,
@@ -30,11 +27,10 @@ import {
 import { type Mode, type Turn, type Vault, uid } from './core/state'
 import { type DeviceVault } from './core/vault'
 import { runAgent, commitResult } from './core/agent'
-import { habits } from './core/routines'
 import { LedgerEngine, isLedgerAction } from './ledger/engine'
 import { nativeLedger } from './ledger/android-bridge'
 import { LedgerPage } from './ledger/LedgerPage'
-import { Empty, Header, IconButton, Sheet, errorMessage, type Page, when } from './ui/kit'
+import { Empty, IconButton, Sheet, errorMessage, type Page, when } from './ui/kit'
 import { ResponseView, SourceLink } from './ui/Turns'
 import { Memories, Growth } from './ui/Personal'
 import { Settings, type Keys } from './ui/Settings'
@@ -129,7 +125,9 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const [currentId, setId] = useState<string>(uid)
   const [transient, setTransient] = useState<Turn[]>([])
   const [privateMode, setPrivate] = useState(false)
-  const [keys, setKeys] = useState<Keys>(newKeys)
+  const [credentials, setKeys] = useState<Keys>(newKeys)
+  // 其他窗口更换服务地址时，绝不能把旧会话密钥交给新服务。
+  const keys = credentials.boundTo === v.settings.endpoint ? credentials : newKeys()
   const [draft, setDraft] = useState('')
   const [input, setInput] = useState('')
   const [searchText, setSearchText] = useState('')
@@ -147,6 +145,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const busy = !!pending
   const toast = useCallback((s: string) => {
     setMessage(s)
+    window.dispatchEvent(new CustomEvent('mew-toast', { detail: s }))
     clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setMessage(''), 2900)
   }, [])
@@ -177,6 +176,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     const channel = new BroadcastChannel('mewpa-state')
     broadcaster.current = channel
     channel.onmessage = () => {
+      setPanel(undefined)
       controller.current?.abort()
       setTransient([])
       setWebTurn(undefined)
@@ -220,7 +220,12 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     }
   }, [refresh, toast])
   const chat = v.chats.find((c) => c.id === currentId)
-  const turns = [...(chat?.turns || []), ...transient].sort((a, b) => a.at - b.at)
+  const turns = [
+    ...(chat?.turns || []),
+    ...transient.filter((t) =>
+      t.trace.notes.every((id) => v.settings.memory && v.memories.some((n) => n.id === id)),
+    ),
+  ].sort((a, b) => a.at - b.at)
   const stored = webTurn && v.chats.flatMap((c) => c.turns).find((t) => t.id === webTurn.id)
   useEffect(() => {
     if (page === 'chat') end.current?.scrollIntoView({ block: 'end' })
@@ -250,7 +255,13 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     navigate('chat')
   }
   function go(action: NonNullable<Turn['action']>, text: string) {
-    if (action === 'ledger') navigate('ledger', isLedgerAction(text) ? text : '')
+    if (action === 'ledger')
+      navigate(
+        'ledger',
+        isLedgerAction(text) && !/删除|取消|清空|撤销|更正|编辑|修改|导入|导出|恢复/.test(text)
+          ? text
+          : '',
+      )
     else if (action === 'settings' || action === 'history') setPanel(action)
     else if (action === 'memory') navigate('memory')
   }
@@ -413,6 +424,13 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             )}
           </div>
           <div className="composer-wrap">
+            {!openChat && !privateMode && (
+              <button className="model-status" onClick={() => setPanel('settings')} disabled={busy}>
+                <i className={v.settings.useModel ? 'online' : ''} />
+                {v.settings.useModel ? '已选择 ' + v.settings.model : '本机模式 · 连接对话模型'}
+                <ChevronRight size={13} />
+              </button>
+            )}
             {privateMode && (
               <p className="private-hint">不保存对话，不读写记忆。联网和模型设置仍然生效。</p>
             )}
@@ -448,7 +466,11 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                   className={'temporary ' + (privateMode ? 'on' : '')}
                   disabled={busy}
                   onClick={() => {
+                    const currentDraft = input
                     newChat(!privateMode)
+                    setInput(currentDraft)
+                    setWebTurn(undefined)
+                    setSearchText('')
                     toast(privateMode ? '已恢复普通对话' : '已开启临时对话')
                   }}
                 >
@@ -534,10 +556,29 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
               <article className="panel result">
                 <div className="meta">
                   <Globe2 size={16} />
-                  {webTurn.trace.method === 'grounded' ? '联网回答' : '检索摘要'} ·{' '}
-                  {webTurn.question.slice(0, 43)}
+                  {webTurn.trace.method === 'device'
+                    ? '本机提示'
+                    : webTurn.trace.method === 'grounded'
+                      ? '联网回答'
+                      : '检索摘要'}{' '}
+                  · {webTurn.question.slice(0, 43)}
                 </div>
                 <ResponseView {...common} turn={stored || webTurn} go={go} saved={!!stored} web />
+                {stored && webTurn.evidence.length > 0 && (
+                  <button
+                    className="soft-btn"
+                    onClick={() => {
+                      const found = v.chats.find((c) => c.turns.some((t) => t.id === webTurn.id))
+                      if (!found) return
+                      newChat(false, found.id)
+                      setInput('根据这些资料，')
+                      requestAnimationFrame(() => inputRef.current?.focus())
+                    }}
+                  >
+                    继续追问
+                    <ChevronRight size={15} />
+                  </button>
+                )}
               </article>
               {webTurn.evidence.length > 0 && (
                 <>

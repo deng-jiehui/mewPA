@@ -1,3 +1,4 @@
+import { feedList } from '../core/feeds'
 import { useState } from 'react'
 import {
   ShieldCheck,
@@ -14,7 +15,10 @@ import { testModel, validateModel } from '../core/model'
 import { nativeLedger } from '../ledger/android-bridge'
 import { Toggle, Header, Sheet, errorMessage, type Screen } from './kit'
 
+import { Transfer } from './Transfer'
+
 export interface Keys {
+  boundTo?: string
   modelKey: string
   searchKey: string
 }
@@ -26,6 +30,7 @@ interface Props extends Screen {
 }
 export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Props) {
   const [form, setForm] = useState({ ...v.settings })
+  const [feeds, setFeeds] = useState((v.settings.newsFeeds || []).join('\n'))
   const [secret, setSecret] = useState({ ...keys })
   const [testing, setTesting] = useState(false)
   const [result, setResult] = useState('')
@@ -42,6 +47,7 @@ export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Pro
         model: form.model.trim(),
         endpoint: form.endpoint.trim(),
         indexUrl: form.indexUrl.trim(),
+        newsFeeds: feedList(feeds),
       }
       if (clean.useModel) validateModel(clean)
       if (clean.endpoint) clean.endpoint = trustedEndpoint(clean.endpoint)
@@ -54,6 +60,7 @@ export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Pro
         })
       ) {
         saveKeys({
+          boundTo: clean.endpoint,
           modelKey: clean.useModel ? secret.modelKey.trim() : '',
           searchKey: clean.search === 'tavily' ? secret.searchKey.trim() : '',
         })
@@ -61,6 +68,7 @@ export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Pro
         close()
       }
     } catch (e) {
+      toast(errorMessage(e))
       setResult(errorMessage(e))
     }
   }
@@ -165,6 +173,11 @@ export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Pro
             </>
           )}
         </div>
+        {result && (
+          <p role="status" className="notice">
+            {result}
+          </p>
+        )}
         <h3 className="section-title">
           <Radio size={17} />
           联网搜索
@@ -211,8 +224,23 @@ export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Pro
               />
             </label>
           )}
+          <details className="extra">
+            <summary>自选新闻订阅</summary>
+            <label className="form-line">
+              RSS 或 Atom · 每行一个，最多 3 个
+              <textarea
+                value={feeds}
+                onChange={(e) => setFeeds(e.target.value)}
+                placeholder="https://example.org/feed.xml"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
+            </label>
+            <small>仅在查新闻时读取允许跨域的公开 HTTPS 源。订阅站点不会收到你的搜索词。</small>
+          </details>
           <p className="fine">
-            按主题还会并发查询中英文百科、维基新闻或 Crossref。深搜会拆分问题，最多 8
+            按主题还会并发查询中英文百科、维基新闻、中新网、NASA、Spaceflight News、Crossref 或
+            DataCite。深搜会拆分问题，最多 8
             次请求。索引可用性取决于网络和跨域设置。付费源可能按请求收费。
           </p>
         </div>
@@ -230,6 +258,7 @@ export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Pro
           <p className="fine">
             本机数据保存在此应用的存储空间，未提供云同步或额外的数据库加密。清除网站数据或卸载可能导致丢失，请先在月簿备份。
           </p>
+          <Transfer v={v} change={change} toast={toast} />
           <button className="line-link red" onClick={() => setConfirm('history')}>
             清空对话记录
             <Trash2 size={17} />
@@ -242,7 +271,7 @@ export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Pro
         <div className="panel guide">
           <h3>
             <ShieldCheck size={17} />
-            mewPA · 0.1
+            mewPA · 1.0 预览版
           </h3>
           <p>
             {nativeLedger.available
@@ -260,11 +289,7 @@ export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Pro
             </p>
           </details>
         </div>
-        {result && (
-          <p role="status" className="notice">
-            {result}
-          </p>
-        )}
+
         <button className="primary" onClick={save} disabled={testing}>
           保存设置
         </button>

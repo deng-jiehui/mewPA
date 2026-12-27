@@ -1,3 +1,4 @@
+import { newsMatch } from './feeds'
 import type { Settings, Evidence, Trace } from './state'
 import { bm25, terms, similarity } from './ranking'
 import { lookupFocus, readField } from './details'
@@ -103,19 +104,30 @@ export async function webSearch(
     const items = batch.status === 'fulfilled' ? batch.value : []
     const acceptable = items.filter((r) => {
       if (!news) return true
+      const sample = r.title + ' ' + r.snippet
+      if (
+        !queries.some(
+          (q) => newsMatch(q, sample) || terms(q).some((w) => sample.toLowerCase().includes(w)),
+        )
+      )
+        return false
       const since = now - Date.parse(r.date ?? '')
       const ok = Number.isFinite(since) && since >= 0 && since <= dateFilter(raw) * 86400000
       if (!ok) lost++
       return ok
     })
-    channels.push({ name: job.name, count: acceptable.length, ok: batch.status === 'fulfilled' })
+    channels.push({
+      name: job.address ? new URL(job.address).hostname : job.name,
+      count: acceptable.length,
+      ok: batch.status === 'fulfilled',
+    })
     const seen = new Set<string>()
     for (const [idx, row] of acceptable.entries()) {
       if (seen.has(row.url)) continue
       seen.add(row.url)
       const rec = byUrl.get(row.url) ?? { item: row, rrf: 0, coverage: new Set<string>() }
       rec.coverage.add(job.q)
-      rec.rrf += 1 / (20 + idx + 1)
+      rec.rrf += 1 / (20 + idx + 1) + (job.name === '规范词条' ? 0.34 : 0)
       if (row.snippet.length > rec.item.snippet.length) rec.item = row
       byUrl.set(row.url, rec)
     }
@@ -162,6 +174,7 @@ export async function webSearch(
       )
       const matches = queries.some(
         (q) =>
+          (news && newsMatch(q, e.title + ' ' + e.snippet)) ||
           terms(q).length === 0 ||
           terms(q).some((w) => (e.title + ' ' + e.snippet).toLowerCase().includes(w)),
       )
@@ -179,7 +192,7 @@ export async function webSearch(
               (exact ? 0.58 : 0) +
               (primary ? (opts.official ? 0.6 : 0.15) : 0) +
               (e.kind === 'summary' ? 0.08 : 0) +
-              (academic && e.kind === 'paper' ? 0.2 : 0),
+              (academic && e.kind === 'paper' ? 1.65 : 0),
       }
     })
     .filter((v) => v.score > 0)
@@ -222,10 +235,16 @@ export function formatEvidence(evidence: Evidence[]) {
   )
 }
 
-const nums = (s: string) => s.match(/\d+(?:\.\d+)*/g) ?? []
+const nums = (s: string) =>
+  (
+    s
+      .normalize('NFKC')
+      .replace(/(\d),(?=\d{3}\b)/g, '$1')
+      .match(/\d+(?:\.\d+)*/g) ?? []
+  ).map((n) => (/^\d+\.\d+$/.test(n) ? n.replace(/0+$/, '').replace(/\.$/, '') : n))
 export function checkCitations(answer: string, refs: Evidence[]) {
   if (!answer.trim() || !refs.length) return '没有可用证据'
-  if (/https?:\/\/|\]\(|<[^>]*>|【\d+】|\[\s*[sS]/.test(answer)) return '请只用方括号数字引用'
+  if (/\bwww\.|https?:\/\/|\]\(|<[^>]*>|【\d+】|\[\s*[sS]/i.test(answer)) return '请只用方括号数字引用'
   const text = answer.replace(/([。？！!?]|\.(?=\s|\[))\s*((?:\[\d+\][ \t]*)+)/g, ' $2$1')
   let claims = 0
   for (const sentence of text.split(/[。！？!?\n]|\.\s+/)) {

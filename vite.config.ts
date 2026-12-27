@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { notices } from './scripts/notices.ts'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -19,6 +20,7 @@ export default defineConfig({
         )
       },
       closeBundle() {
+        notices()
         const paths = readdirSync('dist', { recursive: true, withFileTypes: true })
           .filter((f) => f.isFile() && f.name !== 'sw.js')
           .map((f) => (f.parentPath + '/' + f.name).replaceAll('\\', '/').replace(/^.*?dist\//, ''))

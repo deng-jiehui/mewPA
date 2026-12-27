@@ -211,3 +211,155 @@ test('仅用于指示新闻时效的词不产生孤立搜索词，未来与过�
     ['2024-12-24'],
   )
 })
+
+test('同值千分位和小数末尾零不是事实冲突，非原文网站不可由模型自行补入', () => {
+  const sample = { ...rich[0], snippet: '实测半径 1,737.10 公里。' }
+  assert.equal(checkCitations('实测半径 1737.1 公里 [1]。', [sample]), '')
+  assert.ok(checkCitations('实测半径 4,737.1 公里 [1]。', [sample]))
+  assert.ok(checkCitations('查看实测半径 www.example.net [1]。', [sample]))
+})
+
+test('实时新闻源不把用户查询拼进固定订阅地址，不使用多词条禁用的修订参数', async () => {
+  const feed =
+    '<?xml version="1.0"?><rss><channel><item><title>深海观测</title><description><![CDATA[<p>深海实验室传来新数据。</p>]]></description><link>https://www.chinanews.com.cn/xx/sea.html</link><pubDate>Fri, 27 Nov 2026 11:00:00 +0800</pubDate></item></channel></rss>'
+  const urls: URL[] = []
+  const fetcher = async (input: RequestInfo | URL) => {
+    const u = new URL(String(input))
+    urls.push(u)
+    if (u.hostname === 'www.chinanews.com.cn') return new Response(feed)
+    return Response.json({ query: { pages: [] } })
+  }
+  const result = await webSearch('深海新闻', fresh().settings, {
+    fetcher,
+    now: Date.parse('2026-11-27T12:00:00Z'),
+  })
+  assert.ok(urls.every((u) => u.searchParams.get('rvdir') !== 'newer'))
+  assert.ok(urls.some((u) => u.hostname === 'www.chinanews.com.cn' && !u.search))
+  assert.equal(result.evidence[0].title, '深海观测')
+  assert.ok(result.evidence[0].snippet.includes('实验室'))
+  assert.equal(result.evidence[0].kind, 'news')
+})
+test('自选 RSS、Atom 限定地址，只解析有日期的同站条目，拒绝 XML 外部实体', async () => {
+  const { parseFeed, publicFeedUrl } = await import('../src/core/feeds')
+  const url = 'https://journal.example/rss.xml'
+  for (const bad of [
+    'https://10.0.0.3/rss',
+    'https://root@a.example/feed',
+    'http://example.org/feed',
+    'https://a.example/rss?token=1',
+  ])
+    assert.throws(() => publicFeedUrl(bad))
+  const atom =
+    '<feed><entry><title>真实记录</title><summary>真实记录的新进展。</summary><link href="/entry/1"/><published>2026-11-27T03:00:00Z</published></entry></feed>'
+  assert.equal((await parseFeed(url, atom))[0].url, 'https://journal.example/entry/1')
+  assert.equal(
+    (await parseFeed(url, atom.replace('/entry/1', 'https://outside.example/entry'))).length,
+    0,
+  )
+  await assert.rejects(parseFeed(url, '<!DOCTYPE test>' + atom))
+})
+test('主题须与具体航天词相关，不用英语航天消息替代其他中文新闻', async () => {
+  const fake = async (u: RequestInfo | URL) =>
+    String(u).includes('spaceflightnewsapi.net')
+      ? Response.json({
+          results: [
+            {
+              title: 'A space launch',
+              summary: 'Crewed space station experiment.',
+              url: 'https://space.example/news',
+              published_at: '2026-11-27T03:00:00Z',
+            },
+          ],
+        })
+      : Response.json({ query: { pages: [] } })
+  const now = Date.parse('2026-11-27T09:00:00Z')
+  assert.equal(
+    (await webSearch('航天新闻', fresh().settings, { fetcher: fake, now })).evidence[0].title,
+    'A space launch',
+  )
+  assert.equal(
+    (await webSearch('教育新闻', fresh().settings, { fetcher: fake, now })).evidence.length,
+    0,
+  )
+})
+
+test('短实体的规范词条重定向排在包含原词的机构之前', async () => {
+  const fetcher = async (input: RequestInfo | URL) => {
+    const u = new URL(String(input))
+    if (u.hostname === 'api.mwmbl.org') return Response.json([])
+    if (u.searchParams.get('titles') === '江南古城')
+      return Response.json({
+        query: {
+          redirects: [{ from: '江南古城', to: '古城' }],
+          pages: [{ title: '古城', extract: '古城是位于江南的一座历史名城。' }],
+        },
+      })
+    return Response.json({
+      query: {
+        pages: [
+          { title: '江南古城管理委员会', extract: '江南古城管理委员会负责江南古城旅游工作的管理。' },
+        ],
+      },
+    })
+  }
+  const result = await webSearch('江南古城', fresh().settings, { fetcher })
+  assert.equal(result.evidence[0].title, '古城')
+  assert.ok(result.channels.length <= 8)
+})
+test('航天机构新闻只从指定发布源获取，限定域名与发布时间', async () => {
+  const fetcher = async (input: RequestInfo | URL) => {
+    const u = new URL(String(input))
+    if (u.hostname === 'www.nasa.gov' && u.pathname.startsWith('/wp-json/'))
+      return Response.json([
+        {
+          title: { rendered: 'NASA space mission' },
+          link: 'https://www.nasa.gov/news/1',
+          date_gmt: '2026-11-27T01:00:00',
+          excerpt: { rendered: '<p>NASA announced a space mission.</p>' },
+        },
+        {
+          title: { rendered: 'NASA space mission' },
+          link: 'https://bad.example/news/2',
+          date_gmt: '2026-11-27T01:00:00',
+          excerpt: { rendered: 'NASA space mission malicious redirection' },
+        },
+      ])
+    return Response.json({ query: { pages: [] } })
+  }
+  const res = await webSearch('航天新闻', fresh().settings, {
+    fetcher,
+    now: Date.parse('2026-11-27T10:00:00Z'),
+  })
+  assert.deepEqual(
+    res.evidence.map((v) => v.host),
+    ['www.nasa.gov'],
+  )
+})
+test('研究模式优先展示对应论文记录，避免同名聚合站抢占第一位', async () => {
+  const fetcher = async (input: RequestInfo | URL) => {
+    const u = new URL(String(input))
+    if (u.hostname === 'api.mwmbl.org')
+      return Response.json([
+        {
+          title: 'OceanMap',
+          url: 'https://statistics.example/software',
+          extract: 'OceanMap web visits. OceanMap ranking for tools.',
+        },
+      ])
+    if (u.hostname === 'api.crossref.org')
+      return Response.json({
+        message: {
+          items: [
+            {
+              title: ['OceanMap in coastal areas'],
+              URL: 'https://doi.org/10.1000/182',
+              abstract: 'Tracking coastal fisheries.',
+            },
+          ],
+        },
+      })
+    return Response.json({ query: { pages: [] } })
+  }
+  const result = await webSearch('OceanMap 论文', fresh().settings, { fetcher })
+  assert.equal(result.evidence[0].engine, 'Crossref')
+})

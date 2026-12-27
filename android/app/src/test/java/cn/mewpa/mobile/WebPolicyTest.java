@@ -11,6 +11,8 @@ public final class WebPolicyTest {
     public static void main(String[] args) {
         String host = "https://appassets.androidplatform.net";
         check(WebPolicy.isPage(host + "/index.html"));
+        check("words.bin".equals(WebPolicy.asset(host + "/words.bin")));
+        check(WebPolicy.asset(host + "/other.bin") == null);
         check(WebPolicy.isPage(host + "/index.html#ledger"));
         check(!WebPolicy.isPage(host + ".invalid/index.html"));
         check(!WebPolicy.isPage("http://appassets.androidplatform.net/index.html"));

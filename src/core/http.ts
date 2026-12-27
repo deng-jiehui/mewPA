@@ -26,14 +26,14 @@ export function trustedEndpoint(value: string) {
   return u.href.replace(/\/+$/, '')
 }
 
-// 请求与站点登录态隔离，超时也覆盖读取响应体的过程。只接收有界 JSON。
-export async function readJSON(
+// 请求与站点登录态隔离，超时也覆盖读取响应体的过程。只接收有界文本。
+export async function readText(
   fetcher: Fetcher,
   url: string,
   init: RequestInit = {},
   signal?: AbortSignal,
   timeout = 10500,
-): Promise<unknown> {
+): Promise<string> {
   if (signal?.aborted) throw new DOMException('已取消', 'AbortError')
   const controller = new AbortController()
   const stop = () => controller.abort()
@@ -66,9 +66,13 @@ export async function readJSON(
       }
       raw += decode.decode(value, { stream: true })
     }
-    return JSON.parse(raw + decode.decode())
+    return raw + decode.decode()
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', stop)
   }
+}
+
+export async function readJSON(...args: Parameters<typeof readText>): Promise<unknown> {
+  return JSON.parse(await readText(...args))
 }

@@ -1,6 +1,6 @@
 {
   "name": "mewpa",
-  "version": "0.1.0",
+  "version": "1.0.0-preview.1",
   "private": true,
   "type": "module",
   "description": "A mobile personal agent with on-device memory, web research, evolving preferences and a local ledger.",
@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "fflate": "0.8.4",
-    "htmlparser2": "^10.1.0",
+    "htmlparser2": "^12.0.0",
     "lucide-react": "^1.96.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

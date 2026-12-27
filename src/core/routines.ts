@@ -110,6 +110,38 @@ export function forgetRoutine(state: Vault, id: string) {
     for (const t of c.turns) t.trace.applied = t.trace.applied.filter((k) => k !== id)
 }
 
+function distill(state: Vault, turn: Turn) {
+  if (turn.trace.method === 'device' || turn.action || turn.trace.applied.length) return
+  const pool = state.chats
+    .flatMap((c) => c.turns)
+    .filter(
+      (t) =>
+        t.id !== turn.id &&
+        t.topic === turn.topic &&
+        t.feedback === 'ok' &&
+        t.trace.method !== 'device' &&
+        !t.action &&
+        !t.localOnly &&
+        !t.trace.applied.length &&
+        t.question.trim() !== turn.question.trim(),
+    )
+  const options: Habit[] =
+    turn.topic === 'research' ? ['sources', 'steps', 'detail', 'brief'] : ['steps', 'detail', 'brief']
+  for (const rule of options) {
+    // 已有同类版本（包括被人否决的版本）时不再主动覆盖其选择。
+    if (!ruleMet(rule, turn)) continue
+    const match = pool.find((t) => ruleMet(rule, t))
+    if (!match) continue
+    if (
+      state.routines.some((r) => r.topic === turn.topic && habits[r.rule].group === habits[rule].group)
+    )
+      return
+    const born = adapt(state, turn.topic, rule, turn.id, Date.now())
+    born.evidence.push(match.id)
+    return born
+  }
+}
+
 // 只消化用户明确给出的反馈。网页、模型文本没有写入习惯的能力。
 export function observeFeedback(state: Vault, turn: Turn, value: NonNullable<Turn['feedback']>) {
   if (turn.feedback || turn.localOnly || !state.settings.evolve) return
@@ -119,6 +151,7 @@ export function observeFeedback(state: Vault, turn: Turn, value: NonNullable<Tur
     return
   }
   turn.feedback = value
+  if (value === 'ok' && !turn.trace.applied.length) return distill(state, turn)
   for (const id of turn.trace.applied) {
     const r = state.routines.find((x) => x.id === id)
     if (!r || !['trial', 'active'].includes(r.stage)) continue

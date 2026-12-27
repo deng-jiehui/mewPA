@@ -1,11 +1,22 @@
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { loadEncoder } from './core/semantic'
 import { openVault } from './core/vault'
 import { nativeLedger } from './ledger/android-bridge'
 
 const anchor = document.getElementById('root')!
 async function boot() {
+  const viewport = window.visualViewport
+  const fit = () => {
+    if (viewport && viewport.scale === 1)
+      document.documentElement.style.setProperty('--phone-height', viewport.height + 'px')
+  }
+  fit()
+  viewport?.addEventListener('resize', fit)
   const db = await openVault()
+  void loadEncoder()
+    .then(() => window.dispatchEvent(new Event('mew-vectors')))
+    .catch(() => {})
   const initial = await db.load()
   createRoot(anchor).render(<App db={db} initial={initial} />)
   if (import.meta.env.PROD && !nativeLedger.available && 'serviceWorker' in navigator) {

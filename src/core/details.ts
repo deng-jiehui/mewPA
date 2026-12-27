@@ -1,4 +1,3 @@
-import { Parser } from 'htmlparser2'
 import { terms } from './ranking'
 import { readJSON, type Fetcher } from './http'
 import { z } from 'zod'
@@ -21,7 +20,7 @@ export function lookupFocus(raw: string) {
 }
 
 // 用纯文本解析器，不创建 DOM、加载远端资源或执行页面脚本。
-export function extractField(html: string, property: string) {
+export async function extractField(html: string, property: string) {
   if (!html || html.length > 950000) return ''
   const wanted = terms(property)
   const values: { text: string; score: number }[] = []
@@ -30,6 +29,7 @@ export function extractField(html: string, property: string) {
     cell = '',
     chunks: string[] = []
   const ignored = new Set(['script', 'style', 'sup', 'math', 'noscript', 'template', 'svg'])
+  const { Parser } = await import('htmlparser2')
   const parser = new Parser({
     onopentag(tag, attrs) {
       if (

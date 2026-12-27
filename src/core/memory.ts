@@ -1,4 +1,5 @@
 import { uid, type Vault, type Source, type Memory, type NoteType } from './state'
+import { availableEncoder, similar } from './semantic'
 import { terms, similarity, fuse, bm25 } from './ranking'
 
 const confidential =
@@ -54,7 +55,7 @@ export function detectNote(raw: string) {
   if (/[？?]|什么|怎么|哪里|哪儿|是否|为什么|吗$|如果|假如|例如|比如|可能|帮我查|搜索|^请问/.test(s))
     return null
   if (
-    /^(?:我(?:现在|目前|以后)?(?:喜欢|不喜欢|偏好|不吃|不喝|常住|住在|叫|定居|计划|打算)|我的(?:名字|工作|职业|目标)|以后(?:请|用|回答|回复)|请叫我|我希望你|my name is |i (?:prefer|live in) )/iu.test(
+    /^(?:我(?:现在|目前|以后)?(?:喜欢|不喜欢|偏好|不吃|不喝|常住|住在|叫|定居|计划|打算)|我的(?:名字|工作|职业|目标)|以后(?:都|请|用|回答|回复)|请叫我|我希望你|my name is |i (?:prefer|live in) )/iu.test(
       text,
     )
   )
@@ -186,19 +187,28 @@ export function rankMemories(state: Vault, query: string, now = Date.now(), limi
     query,
     pool.map((m) => m.text),
   )
+  // 向量只活在这次选择中，不写入本地数据库，更不会传给远端。
+  const encoder = availableEncoder()
+  const vector = encoder?.encode(query)
+  const semantic = pool.map((note) => {
+    if (!encoder || !vector) return 0
+    const cos = similar(vector, encoder.encode(note.text))
+    return cos >= 0.52 ? cos : 0
+  })
   const intent = concepts(query)
   const structured = pool.map((m) =>
     aliases[m.slot]?.test(query) ? 4 : similarity(intent, concepts(m.text)),
   )
   const graph = Array<number>(pool.length).fill(0)
   const seeds = pool
-    .map((m, i) => ({ m, i, score: lex[i] + structured[i] }))
+    .map((m, i) => ({ m, i, score: lex[i] + structured[i] + semantic[i] }))
     .filter((z) => z.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, 3)
   for (const { m } of seeds) for (const link of links(state, m.id, now)) graph[pool.indexOf(link)] += 1
   const rank = fuse(pool.length, [
     { scores: lex, weight: 1 },
+    { scores: semantic, weight: 1.1 },
     { scores: structured, weight: 1.35 },
     { scores: graph, weight: 0.3 },
   ])
@@ -210,7 +220,10 @@ export function rankMemories(state: Vault, query: string, now = Date.now(), limi
         rank[i] * (m.pinned ? 1.25 : 1) * (1 + 0.1 * Math.exp((m.created - now) / 2592000000)) +
         (structured[i] >= 4 ? 0.25 : 0),
     }))
-    .filter((z) => z.score > 0 && (lex[z.i] > 0 || structured[z.i] > 0 || graph[z.i] >= 2))
+    .filter(
+      (z) =>
+        z.score > 0 && (lex[z.i] > 0 || structured[z.i] > 0 || semantic[z.i] > 0 || graph[z.i] >= 2),
+    )
     .sort((a, b) => b.score - a.score || b.m.created - a.m.created)
     .slice(0, limit)
     .map((z) => z.m)

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { availableEncoder } from '../core/semantic'
+import { useState, useEffect, useMemo } from 'react'
 import {
   Bookmark,
   Plus,
@@ -16,13 +17,13 @@ import {
   Pin,
   Link2,
 } from 'lucide-react'
-import { current, forget, learn, links, rollback, timeline } from '../core/memory'
+import { current, forget, learn, links, rollback, timeline, rankMemories } from '../core/memory'
 import { adapt, forgetRoutine, habits, supports, topics, undoRoutine } from '../core/routines'
 import type { Habit, Memory, NoteType, Routine, Topic } from '../core/state'
-import { Empty, IconButton, Sheet, Toggle, when, type Screen } from './kit'
+import { Empty, Sheet, Toggle, when, type Screen } from './kit'
 
 const types = { profile: '个人信息', preference: '偏好', goal: '目标', fact: '事项' }
-const origins = { manual: '手动添加', chat: '主动告知', confirmed: '确认保存' }
+const origins = { manual: '手动添加', chat: '主动告知', confirmed: '确认保存', import: '记忆包' }
 export function Memories({ v, change, toast }: Screen) {
   const [keyword, setKeyword] = useState('')
   const [filter, setFilter] = useState<NoteType | 'all' | 'expired'>('all')
@@ -32,6 +33,17 @@ export function Memories({ v, change, toast }: Screen) {
   const [until, setUntil] = useState('')
   const [kind, setKind] = useState<NoteType>('fact')
   const [remove, setRemove] = useState(false)
+  const [semantic, setSemantic] = useState(!!availableEncoder())
+  useEffect(() => {
+    const ready = () => setSemantic(!!availableEncoder())
+    window.addEventListener('mew-vectors', ready)
+    ready()
+    return () => window.removeEventListener('mew-vectors', ready)
+  }, [])
+  const relatedIds = useMemo(
+    () => (keyword.trim() && semantic ? rankMemories(v, keyword, Date.now(), 8).map((n) => n.id) : []),
+    [keyword, v, semantic],
+  )
   const active = current(v)
   const found = v.memories.find((m) => m.id === detail)
   const visible = (
@@ -40,7 +52,7 @@ export function Memories({ v, change, toast }: Screen) {
       : active
   )
     .filter((m) => filter === 'all' || filter === 'expired' || m.type === filter)
-    .filter((m) => m.text.toLowerCase().includes(keyword.toLowerCase()))
+    .filter((m) => m.text.toLowerCase().includes(keyword.toLowerCase()) || relatedIds.includes(m.id))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created - a.created)
   function start(item?: Memory) {
     setDetail(undefined)
@@ -78,7 +90,13 @@ export function Memories({ v, change, toast }: Screen) {
       <div className="panel">
         <Toggle
           label="长期记忆"
-          hint={v.settings.memory ? '只保留你主动告知或确认的信息' : '暂停读取与写入，已有内容保留'}
+          hint={
+            v.settings.memory
+              ? semantic
+                ? '本机语义检索 · 只保存你确认的信息'
+                : '本机关键词检索 · 只保存你确认的信息'
+              : '暂停读取与写入，已有内容保留'
+          }
           checked={v.settings.memory}
           onChange={(on) =>
             void change((s) => {
@@ -101,7 +119,7 @@ export function Memories({ v, change, toast }: Screen) {
             <Search size={18} />
             <input
               aria-label="检索记忆"
-              placeholder="查找关键词"
+              placeholder={semantic ? '搜索关键词或相近含义' : '查找关键词'}
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
             />
@@ -348,7 +366,7 @@ export function Growth({ v, change, toast }: Screen) {
       <div className="panel guide">
         <h3>习惯怎样生效？</h3>
         <p>
-          选择偏好后，下一个同类问题先试用。两次不同问题都符合要求并得到好评后转为常用。点「不合适」会回退本次采用的习惯。
+          你可以主动设置偏好。两个不同问题上的好评也能让小喵发现相同的回答方式。新习惯先试用，再获得两次不同问题的有效认可才转为常用。点「不合适」可回退本次采用的习惯。
         </p>
         <p>本次要求优先。只调整有限的回答和检索策略，不能修改程序、付款或代你操作设备。</p>
       </div>
@@ -403,7 +421,14 @@ export function Growth({ v, change, toast }: Screen) {
           </p>
           <p className="fine">
             {habits[focus.rule].guide} {when(focus.created)} 开始，来源为
-            {focus.evidence[0] === 'manual' ? '手动设定' : '对话反馈'}。
+            {focus.evidence[0] === 'import'
+              ? '记忆包'
+              : focus.evidence[0] === 'manual'
+                ? '手动设定'
+                : focus.evidence.length > 1
+                  ? '多次反馈归纳'
+                  : '对话反馈'}
+            。
           </p>
           <div className="action-row">
             {!history && (

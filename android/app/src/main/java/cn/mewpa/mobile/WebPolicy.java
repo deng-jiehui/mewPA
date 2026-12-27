@@ -23,7 +23,7 @@ final class WebPolicy {
         if (url == null || !url.startsWith(ORIGIN + "/")) return null;
         try {
             String path = URI.create(url).getRawPath();
-            if ("/index.html".equals(path) || (STATIC.matcher(path).matches() && !path.contains(".."))) {
+            if ("/index.html".equals(path) || "/words.bin".equals(path) || (STATIC.matcher(path).matches() && !path.contains(".."))) {
                 return path.substring(1);
             }
         } catch (IllegalArgumentException ignored) { /* 仅允许格式正确的静态资源 */ }

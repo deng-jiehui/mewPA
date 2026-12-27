@@ -150,6 +150,7 @@ public final class MainActivity extends Activity {
         if (path != null && "GET".equals(request.getMethod())) {
             String mime = path.endsWith(".html") ? "text/html"
                     : (path.endsWith(".js") || path.endsWith(".mjs")) ? "text/javascript"
+                    : path.endsWith(".bin") ? "application/octet-stream"
                     : path.endsWith(".png") ? "image/png"
                     : path.endsWith(".svg") ? "image/svg+xml"
                     : path.endsWith(".css") ? "text/css"
@@ -166,7 +167,7 @@ public final class MainActivity extends Activity {
                 headers.put("X-Content-Type-Options", "nosniff");
                 headers.put("Referrer-Policy", "no-referrer");
                 headers.put("Content-Security-Policy", WebPolicy.CSP);
-                return new WebResourceResponse(mime, path.endsWith(".png") ? null : "UTF-8",
+                return new WebResourceResponse(mime, (path.endsWith(".png") || path.endsWith(".bin")) ? null : "UTF-8",
                         200, "OK", headers, getAssets().open(path));
             } catch (IOException ignored) { /* 一律不回退到网络 */ }
         }

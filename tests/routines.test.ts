@@ -72,3 +72,33 @@ test('关闭学习不积累信号，回答不符合要求不能靠好评转正',
 test('原始反馈不会变成可执行指令，未知策略被拒绝', () => {
   assert.throws(() => adapt(fresh(), 'chat', 'delete-files' as never, '1', 1))
 })
+
+test('对相似成功形式进行本地归纳，跨两个不同任务试用后转正，撤回后不重复自动学习', () => {
+  const v = fresh()
+  const add = (id: string, q: string) => {
+    const t = sample(id, q)
+    t.trace.method = 'model'
+    t.answer = '1. 先检查行程\n2. 再整理随身物品'
+    v.chats.push({ id, at: 1, turns: [t] })
+    return t
+  }
+  const first = add('a', '周末怎么出游')
+  observeFeedback(v, first, 'ok')
+  observeFeedback(v, add('b', '周末怎么出游'), 'ok')
+  assert.equal(v.routines.length, 0)
+  observeFeedback(v, add('c', '出差清单怎么写'), 'ok')
+  const plan = v.routines[0]
+  assert.equal(plan.rule, 'steps')
+  assert.equal(plan.stage, 'trial')
+  assert.equal(plan.evidence.length, 2)
+  assert.equal(plan.successes.length, 0)
+  for (const k of ['d', 'e']) {
+    const t = add(k, '收纳建议' + k)
+    t.trace.applied = [plan.id]
+    observeFeedback(v, t, 'ok')
+  }
+  assert.equal(plan.stage, 'active')
+  undoRoutine(v, plan.id)
+  observeFeedback(v, add('f', '出行安排'), 'ok')
+  assert.equal(choose(v, 'writing', '撰写建议').length, 0)
+})

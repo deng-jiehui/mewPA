@@ -74,14 +74,27 @@ function localReply(q: string, notes: Memory[], today: Date) {
   if (notes.length) return '这些是你之前保存的相关信息：\n' + notes.map((n) => '· ' + n.text).join('\n')
   return ''
 }
-function extract(t: Turn, short = false) {
+function extract(t: Turn, labels: string[]) {
+  const short = labels.includes('brief'),
+    detailed = labels.includes('detail')
+  const count = short && !labels.includes('sources') ? 1 : detailed ? 4 : 3
   return t.evidence
-    .slice(0, short ? 1 : 3)
+    .slice(0, count)
     .map((s, i) => {
-      const first = s.snippet.split(/(?<=[。！？])|(?<=\.)\s+/).find((x) => x.length >= 14) ?? s.snippet
-      const size = short ? 115 : 175
+      const first = detailed
+        ? s.snippet
+        : (s.snippet.match(/[^。！？]+[。！？]?/g)?.find((x) => x.length >= 12) ?? s.snippet)
+      const size = short ? 110 : detailed ? 330 : 170
+      const label = labels.includes('steps') ? i + 1 + '. ' : ''
       return (
-        s.title + '\n' + first.slice(0, size) + (first.length > size ? '…' : '') + ' [' + (i + 1) + ']'
+        label +
+        s.title +
+        '\n' +
+        first.slice(0, size) +
+        (first.length > size ? '…' : '') +
+        ' [' +
+        (i + 1) +
+        ']'
       )
     })
     .join('\n\n')
@@ -127,7 +140,8 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       action: 'memory',
       private: true,
     })
-  if (historyAsk.test(question)) {
+  const note = detectNote(question)
+  if (!note?.explicit && historyAsk.test(question)) {
     if (temp || !setup.history) return finish('当前模式不读取历史对话。', { private: true })
     const candidates = v.chats.flatMap((c) =>
       c.turns.filter(
@@ -151,7 +165,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       { action: 'history', private: true },
     )
   }
-  if (memoryAsk.test(question)) {
+  if (!note && memoryAsk.test(question)) {
     const notes = temp ? [] : quickRecall(v, question, now)
     trace.notes = notes.map((m) => m.id)
     if (temp || !setup.memory) return finish('当前模式不读取长期记忆。', { private: true })
@@ -162,28 +176,61 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       { action: 'memory', private: true },
     )
   }
-  const note = detectNote(question)
   if (note?.explicit) {
     if (!setup.memory || temp) return finish('当前模式不写入记忆。', { private: true })
     return finish('已记住：' + note.text + '。', { write: note.text, action: 'memory' })
   }
   if (/^(?:请|帮我)?(?:记住|不要记|别记|不用记)/.test(question))
     return finish('未保存。请只提交一条简短的非敏感信息。', { private: true })
+  if (note && !setup.history && setup.memory && !temp)
+    return finish('当前不记录对话。要单独保存这条信息，请说“记住”，也可以前往记忆页。', {
+      action: 'memory',
+      private: true,
+    })
   if (note && setup.memory && !temp) {
     turn.suggestion = note.text
     return finish('这条信息可以留到下次用。要存入你的个人记忆吗？', { action: 'remember' })
   }
+  const numbered = question.match(
+    /(?:第\s*([1-9]\d?)\s*(?:条|个|篇|份|项)?\s*(?:来源|资料|引用|文献|网页)|(?:来源|引用)\s*[\[【]?([1-9]\d?)[\]】]?)/,
+  )
+  const follow =
+    !!numbered ||
+    /(?:根据|基于|只看|结合|总结|继续核对|对比|用)?(?:上述|上面|这些|以上|上一轮|上次的)(?:的)?(?:资料|来源|网页|引用|证据|文章|检索结果)/.test(
+      question,
+    )
+  // 后续问题只引用当前会话刚使用的公开证据，不把聊天或个人记忆拿去扩写搜索词。
+  if (follow && !/(?:重新|再次|再去)(?:联网|搜索|查询)/.test(question)) {
+    const last =
+      !temp && setup.history ? v.chats.find((c) => c.id === session.chat)?.turns.at(-1) : undefined
+    if (!last?.evidence.length)
+      return finish('当前对话没有可继续核对的来源，请先搜索公开问题。', { private: true })
+    const i = numbered ? Number(numbered[1] || numbered[2]) - 1 : -1
+    if (i >= last.evidence.length)
+      return finish('上次检索没有这个编号，请核对来源列表。', { private: true })
+    turn.topic = 'research'
+    trace.reusedFrom = last.trace.reusedFrom || last.id
+    trace.at = last.trace.at
+    trace.method = 'extract'
+    turn.evidence = last.evidence
+    trace.warnings.push('沿用上次检索资料，未重新联网查找')
+    if (i >= 0) {
+      const item = turn.evidence[i]
+      return finish(item.title + '\n' + item.snippet + ' [' + (i + 1) + ']')
+    }
+  }
   const offline = mode === 'local' || avoidsWeb(question)
   const web =
-    !offline &&
-    (mode === 'web' ||
-      mode === 'deep' ||
-      (setup.autoWeb && networkIntent.test(question)) ||
-      (setup.autoWeb &&
-        !setup.useModel &&
-        factual.test(question) &&
-        !isPrivateQuery(question) &&
-        turn.topic === 'chat'))
+    !!trace.reusedFrom ||
+    (!offline &&
+      (mode === 'web' ||
+        mode === 'deep' ||
+        (setup.autoWeb && networkIntent.test(question)) ||
+        (setup.autoWeb &&
+          !setup.useModel &&
+          factual.test(question) &&
+          !isPrivateQuery(question) &&
+          turn.topic === 'chat')))
   if (web && isPrivateQuery(question))
     return finish('这句话包含个人信息，未发送给搜索服务。请单独输入想查的公开关键词。', {
       private: true,
@@ -192,8 +239,17 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
   const rules = temp ? [] : choose(v, turn.topic, question)
   const notes = temp ? [] : rankMemories(v, question, now)
   const modelAllowed = !offline && setup.useModel
-  const memoryForModel = !web && modelAllowed && setup.allowRecallToModel ? notes : []
-  if (web) {
+  const memoryForModel: Memory[] = []
+  if (!web && modelAllowed && setup.allowRecallToModel && !temp && setup.memory) {
+    const formatOverride = /详细|简明|只说|分点|简短|长文|写.{0,4}\d+字|分步/.test(question)
+    const languageOverride = /英文|英语|中文|日文|法语|韩文|德语|in English|翻译/i.test(question)
+    const direct = current(v, now).filter((m) => ['style', 'language'].includes(m.slot))
+    for (const m of new Set([...direct, ...notes])) {
+      if ((m.slot === 'style' && formatOverride) || (m.slot === 'language' && languageOverride)) continue
+      if (memoryForModel.length < 5) memoryForModel.push(m)
+    }
+  }
+  if (web && !trace.reusedFrom) {
     const result = await webSearch(question, setup, {
       deep:
         mode === 'deep' ||
@@ -248,13 +304,11 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
   }
   if (web) {
     trace.method = 'extract'
-    trace.applied = rules
-      .filter((r) => ['sources', 'official', 'brief'].includes(r.rule))
-      .map((r) => r.id)
+    trace.applied = rules.map((r) => r.id)
     return finish(
       extract(
         turn,
-        rules.some((r) => r.rule === 'brief'),
+        rules.map((r) => r.rule),
       ),
     )
   }

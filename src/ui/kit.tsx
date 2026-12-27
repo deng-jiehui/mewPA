@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, Check, X, type LucideIcon } from 'lucide-react'
 import type { Vault } from '../core/state'
 
@@ -66,11 +66,14 @@ export function Sheet({
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const [feedback, setFeedback] = useState('')
   const latest = useRef(onClose)
   latest.current = onClose
   useEffect(() => {
     const node = ref.current!
     node.showModal()
+    const notify = (e: Event) => setFeedback((e as CustomEvent<string>).detail)
+    window.addEventListener('mew-toast', notify)
     const dismiss = (e: Event) => {
       if (!e.defaultPrevented) {
         e.preventDefault()
@@ -82,6 +85,7 @@ export function Sheet({
     return () => {
       node.removeEventListener('cancel', dismiss)
       window.removeEventListener('mew-back', dismiss)
+      window.removeEventListener('mew-toast', notify)
       node.close()
     }
   }, [])
@@ -99,6 +103,11 @@ export function Sheet({
           <h2>{title}</h2>
           <IconButton label="关闭" icon={X} onClick={onClose} />
         </div>
+        {feedback && (
+          <div className="notice" role="status">
+            {feedback}
+          </div>
+        )}
         {children}
       </div>
     </dialog>

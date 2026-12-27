@@ -257,7 +257,7 @@ nav[aria-label='主要功能'] button[aria-current] span {
 .hero-copy {
   position: relative;
   z-index: 1;
-  max-width: 60%;
+  max-width: 51%;
   pointer-events: none;
 }
 .hero-copy time {
@@ -300,16 +300,16 @@ nav[aria-label='主要功能'] button[aria-current] span {
   max-width: 246px;
   height: auto;
   position: absolute;
-  right: -5%;
+  right: -3.5%;
   top: 50%;
   transform: translateY(-48%);
   z-index: 0;
 }
 .orbit {
-  width: 71%;
-  height: 53%;
+  width: 60%;
+  height: 52%;
   position: absolute;
-  right: -13%;
+  right: 2%;
   border: 1.5px solid #fff9;
   border-radius: 100%;
   transform: rotate(-21deg);
@@ -1182,5 +1182,62 @@ h2 small {
   * {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+.shell {
+  height: var(--phone-height, 100dvh);
+}
+.model-status {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 5px 7px;
+  margin: 0 auto 7px;
+  max-width: 92%;
+  overflow-wrap: anywhere;
+}
+.model-status i {
+  background: #a696e4;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+}
+.model-status .online {
+  background: #24a57c;
+}
+.extra {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 16px;
+}
+.extra summary {
+  cursor: pointer;
+}
+@media (max-height: 690px) {
+  .home .model-status {
+    padding: 2px;
+    margin-bottom: 5px;
+  }
+  .home .welcome {
+    padding-bottom: 4px;
+  }
+}
+@media (max-height: 590px) {
+  .home .model-status {
+    display: none;
+  }
+}
+@media (max-width: 410px) {
+  .body-pad > .chips:not(.wrap) button {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 355px) {
+  .body-pad > .chips:not(.wrap) {
+    flex-wrap: wrap;
   }
 }

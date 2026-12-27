@@ -37,7 +37,13 @@ export function SourceLink({ e, index }: { e: Evidence; index: number }) {
       </div>
       <b>{e.title}</b>
       <p>{e.snippet}</p>
-      {e.date && <small>{e.date}</small>}
+      {e.date && (
+        <small>
+          {e.date.length === 10
+            ? e.date
+            : new Date(e.date).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}
+        </small>
+      )}
     </a>
   )
 }
@@ -84,16 +90,20 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web 
     saved && !t.feedback && !t.localOnly && v.settings.evolve && t.trace.method !== 'device'
   function feedback(val: Habit | 'ok' | 'bad') {
     setSheet(undefined)
+    let learned = ''
     void change((v) => {
       const actual = v.chats.flatMap((c) => c.turns).find((z) => z.id === t.id)
       if (!actual) throw Error('找不到这轮对话')
-      observeFeedback(v, actual, val)
+      const trial = observeFeedback(v, actual, val)
+      if (trial) learned = habits[trial.rule].label
     }).then(
       (ok) =>
         ok &&
         toast(
           val === 'ok'
-            ? '收到你的认可'
+            ? learned
+              ? '已从两次认可中学到：' + learned + '。下次试用。'
+              : '收到你的认可'
             : val === 'bad'
               ? applied.length
                 ? '已回退本次习惯'
@@ -257,7 +267,11 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web 
             {applied.map((h) => habits[h.rule].label).join('、') || '没有应用额外习惯'}
           </p>
           <h3>联网检索</h3>
-          <p className="fine">{t.trace.queries.join(' · ') || '没有向搜索源发送请求'}</p>
+          <p className="fine">
+            {t.trace.reusedFrom
+              ? '引用当前对话上次的资料，未再搜索'
+              : t.trace.queries.join(' · ') || '没有向搜索源发送请求'}
+          </p>
           {t.trace.channels.map((ch, i) => (
             <div className="meta split" key={i}>
               <span>{ch.name}</span>

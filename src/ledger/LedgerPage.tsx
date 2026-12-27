@@ -1,3 +1,4 @@
+import { saveDocument } from '../ui/saveDocument'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import {
@@ -22,7 +23,6 @@ import {
   Heart,
   Home,
   Landmark,
-  ListFilter,
   MessageCircle,
   Moon,
   Music,
@@ -226,21 +226,6 @@ function PanelDialog({
     </dialog>
   )
 }
-async function saveDocument(filename: string, data: string, mime: string) {
-  if (nativeLedger.available) {
-    await nativeLedger.exportFile(filename, data, mime)
-    return
-  }
-  const url = URL.createObjectURL(new Blob([data], { type: mime + ';charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  document.body.append(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 30000)
-}
-
 export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
   const [state, setState] = useState<LedgerState>({ version: 0, rows: [] })
   const [month, setMonth] = useState(currentMonth)

@@ -2,6 +2,12 @@
 
 一款面向手机的个人助手。TypeScript 与 React 编写，只有一套移动界面。Android 安装包通过本机 WebView 加载内置应用，iPhone 和 Android 浏览器可以把 PWA 添加到主屏幕。没有桌面端、命令执行器或远程控制接口。
 
+<p align="center">
+  <img src="docs/screens/assistant.png" alt="个人助手首页" width="30%">
+  <img src="docs/screens/ledger.png" alt="月簿" width="30%">
+  <img src="docs/screens/growth.png" alt="使用合成反馈演示习惯试用与转正" width="30%">
+</p>
+
 ## 从一次对话开始
 
 | 想做的事 | 使用方式 |
@@ -25,7 +31,13 @@ npm run preview
 
 电脑浏览器可打开 [本机预览](http://127.0.0.1:18470/)。将 `dist/` 内容放到自己控制的独立 HTTPS 站点，在手机上首次联网打开并完成缓存。Android Chrome 可以选择安装应用，iPhone Safari 通过分享菜单选择添加到主屏幕。站点配置请参阅 [PWA 安装条件](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)。域名、浏览器和安卓应用之间的数据空间相互独立。
 
-[安卓构建、账本迁移、通知与限制](docs/ledger.md) · [助手工作原理](docs/harness.md)
+[安卓构建、账本迁移、通知与限制](docs/ledger.md) · [助手工作原理](docs/harness.md) · [本地语义检索与向量许可](docs/encoder.md) · [功能验证记录](docs/validation.md)
+
+## 迁移与备份
+
+1. 在设置里选择「导出记忆与习惯」，在另一台设备导入后先检查新增条目。导入会跳过已有同类设置和冲突信息，习惯从试用阶段开始。
+2. 在「月簿 → 更多」单独备份账本。这里也能读取旧版月簿的 `yuebu-1` 备份。导入账单文件与从整本备份恢复的含义不同，确认前仔细看预览。
+3. 两种备份都是明文，请妥善保管。抹除本机数据不删除用户另存的文件，也不能代替在系统中撤销安卓通知访问权。
 
 ## 数据边界
 

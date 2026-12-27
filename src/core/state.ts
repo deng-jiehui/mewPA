@@ -1,7 +1,7 @@
 export type Mode = 'auto' | 'web' | 'deep' | 'local'
 export type Topic = 'chat' | 'research' | 'writing' | 'plan'
 export type Habit = 'brief' | 'detail' | 'steps' | 'sources' | 'official'
-export type Source = 'manual' | 'chat' | 'confirmed'
+export type Source = 'manual' | 'chat' | 'confirmed' | 'import'
 export type NoteType = 'profile' | 'preference' | 'goal' | 'fact'
 export interface Memory {
   id: string
@@ -26,6 +26,7 @@ export interface Evidence {
   kind: 'excerpt' | 'summary' | 'paper' | 'news'
 }
 export interface Trace {
+  reusedFrom?: string
   queries: string[]
   channels: { name: string; count: number; ok: boolean }[]
   at: number
@@ -75,6 +76,7 @@ export interface Settings {
   endpoint: string
   search: 'public' | 'searxng' | 'tavily'
   indexUrl: string
+  newsFeeds?: string[]
   autoWeb: boolean
 }
 export interface Vault {
