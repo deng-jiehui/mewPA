@@ -1,4 +1,4 @@
-const FILES=["MODEL-NOTICE.txt","THIRD-PARTY.txt","assets/dist-BJJ2bh8x.js","assets/index-C_OepwL4.js","assets/index-DitWfpw3.css","assets/phoneWire-BG_ut-co.js","assets/workbook-B__j6d7D.js","icons/friend.svg","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/mark.svg","index.html","manifest.webmanifest","words.bin"], VERSION="7a7cbb87aa532029ef";
+const FILES=["MODEL-NOTICE.txt","THIRD-PARTY.txt","assets/dist-BJJ2bh8x.js","assets/index-DitWfpw3.css","assets/index-u4yjcfGh.js","assets/phoneWire-xb4Cmj-u.js","assets/workbook-B__j6d7D.js","icons/friend.svg","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/mark.svg","index.html","manifest.webmanifest","words.bin"], VERSION="0c34bac1c69e428f2d";
 // 只缓存清单内的应用静态文件，不缓存对话、模型或账本请求。
 const root = self.registration.scope
 const prefix = 'mewpa:' + root + ':'
