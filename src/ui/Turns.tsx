@@ -49,28 +49,39 @@ export function SourceLink({ e, index }: { e: Evidence; index: number }) {
 }
 
 function CitedAnswer({ turn }: { turn: Turn }) {
+  const references = (text: string) =>
+    text.split(/(\[\d+\])/g).map((s, i) => {
+      const ref = /^\[(\d+)\]$/.exec(s)
+      const source = ref && turn.evidence[Number(ref[1]) - 1]
+      if (source) {
+        const href = safeLink(source.url)
+        if (href)
+          return (
+            <a
+              key={i}
+              aria-label={'来源 ' + ref![1] + ' ' + source.title}
+              className="citation"
+              href={href}
+              rel="noreferrer noopener"
+              target="_blank"
+            >
+              {ref![1]}
+            </a>
+          )
+      }
+      return <Fragment key={i}>{s}</Fragment>
+    })
+  // 只解释模型正文中成对的强调标记。代码、账本和原始摘录仍作为文本处理。
+  const formatted = turn.trace.method === 'model' || turn.trace.method === 'grounded'
+  const parts = formatted
+    ? turn.answer.split(/(```[\s\S]*?```|`[^`\n]*`|\*\*[^\s*`][^*`\n]{0,510}\*\*)/g)
+    : [turn.answer]
   return (
     <div className="answer-body">
-      {turn.answer.split(/(\[\d+\])/g).map((s, i) => {
-        const ref = /^\[(\d+)\]$/.exec(s)
-        const source = ref && turn.evidence[Number(ref[1]) - 1]
-        if (source) {
-          const href = safeLink(source.url)
-          if (href)
-            return (
-              <a
-                key={i}
-                aria-label={'来源 ' + ref![1] + ' ' + source.title}
-                className="citation"
-                href={href}
-                rel="noreferrer noopener"
-                target="_blank"
-              >
-                {ref![1]}
-              </a>
-            )
-        }
-        return <Fragment key={i}>{s}</Fragment>
+      {parts.map((part, i) => {
+        if (i % 2 === 0) return <Fragment key={i}>{references(part)}</Fragment>
+        if (part.startsWith('`')) return <Fragment key={i}>{part}</Fragment>
+        return <strong key={i}>{references(part.slice(2, -2))}</strong>
       })}
     </div>
   )
