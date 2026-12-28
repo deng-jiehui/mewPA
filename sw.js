@@ -1,4 +1,4 @@
-const FILES=["MODEL-NOTICE.txt","THIRD-PARTY.txt","assets/dist-BJJ2bh8x.js","assets/index-DitWfpw3.css","assets/index-u4yjcfGh.js","assets/phoneWire-xb4Cmj-u.js","assets/workbook-B__j6d7D.js","icons/friend.svg","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/mark.svg","index.html","manifest.webmanifest","words.bin"], VERSION="0c34bac1c69e428f2d";
+const FILES=["MODEL-NOTICE.txt","THIRD-PARTY.txt","assets/dist-BJJ2bh8x.js","assets/index-7lhBQ5O6.js","assets/index-C9dzK-wP.css","assets/phoneWire-CcM0koDo.js","assets/workbook-B__j6d7D.js","icons/friend.svg","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/mark.svg","index.html","manifest.webmanifest","words.bin"], VERSION="95f1cc397c02ed04d7";
 // 只缓存清单内的应用静态文件，不缓存对话、模型或账本请求。
 const root = self.registration.scope
 const prefix = 'mewpa:' + root + ':'
@@ -22,9 +22,13 @@ self.addEventListener('activate', (event) => {
       // 旧版首页不能识别配对链接。仅更新该页面，避免刷新其他标签中的草稿。
       const tabs = await self.clients.matchAll({ type: 'window' })
       for (const tab of tabs) {
-        if (!tab.url.startsWith(root + '#pair=')) continue
+        if (!tab.url.startsWith(root + '#')) continue
         const hash = new URL(tab.url).hash
-        if (!/^#pair=[a-z0-9-]+\.(?:tunnelmole\.net|trycloudflare\.com)\.mew_i1_[\w-]{43}$/.test(hash))
+        if (
+          !/^#(?:connect|pair)=[a-z0-9-]+\.(?:tunnelmole\.net|trycloudflare\.com)\.mew_i1_[\w-]{43}$/.test(
+            hash,
+          )
+        )
           continue
         void tab.navigate(root + 'index.html' + hash).catch(() => {})
       }
