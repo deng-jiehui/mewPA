@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
+  Cat,
+  House,
   ArrowUpRight,
   Brain,
   Check,
@@ -8,7 +10,6 @@ import {
   ChevronRight,
   CirclePlus,
   Compass,
-  Feather,
   Flower2,
   Globe2,
   History,
@@ -26,7 +27,7 @@ import {
 } from 'lucide-react'
 import { type Mode, type Turn, type Vault, uid } from './core/state'
 import { type DeviceVault } from './core/vault'
-import { runAgent, commitResult } from './core/agent'
+import { runAgent, commitResult, stateLabel } from './core/agent'
 import { LedgerEngine, isLedgerAction } from './ledger/engine'
 import { nativeLedger } from './ledger/android-bridge'
 import { LedgerPage } from './ledger/LedgerPage'
@@ -35,6 +36,8 @@ import { ResponseView, SourceLink } from './ui/Turns'
 import { Memories, Growth } from './ui/Personal'
 import { Settings, type Keys } from './ui/Settings'
 import { PairSheet } from './ui/Pairing'
+import { Welcome } from './ui/Welcome'
+import { tapDown, tapClick } from './ui/touch'
 import { consumePair, relayCall, type Invitation, type RelaySession } from './core/relay'
 import './styles.css'
 
@@ -42,7 +45,7 @@ const ledger = new LedgerEngine()
 const account = 'device'
 const invoke = (op: string, payload?: unknown) => ledger.handle(account, op, payload)
 const tabs = [
-  ['chat', '助手', MessageCircle],
+  ['chat', '助手', House],
   ['web', '搜索', Compass],
   ['ledger', '月簿', Wallet],
   ['memory', '记忆', Brain],
@@ -63,73 +66,25 @@ const modes: Record<Mode, [string, string, typeof Sparkles]> = {
 }
 const pageFromHash = () => tabs.find((t) => t[0] === location.hash.slice(1))?.[0] ?? 'chat'
 const newKeys = () => ({ modelKey: '', searchKey: '' })
-function Welcome({ nickname, start }: { nickname: string; start: (kind: string) => void }) {
-  const now = new Date()
-  const hour = now.getHours()
-  const greeting =
-    hour < 5 ? '夜深了' : hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好'
-  return (
-    <div className="welcome">
-      <div className="hero">
-        <div className="orbit" />
-        <img className="friend" src="./icons/friend.svg" alt="抱着星星的小喵" />
-        <div className="hero-copy">
-          <time>
-            {now.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })}
-            <i />
-            {now.toLocaleDateString('zh-CN', { weekday: 'long' })}
-          </time>
-          <h2>
-            {greeting}
-            {nickname ? '，' + nickname : ''}
-            <span className="hello-dot">。</span>
-          </h2>
-          <p>今天想做点什么？</p>
-        </div>
-      </div>
-      <div className="quick">
-        <button onClick={() => start('search')}>
-          <span className="tile blue">
-            <Globe2 />
-          </span>
-          <span>
-            联网查资料<small>检索网页，核对来源</small>
-          </span>
-          <ArrowUpRight />
-        </button>
-        <button onClick={() => start('spend')}>
-          <span className="tile mint">
-            <Wallet />
-          </span>
-          <span>
-            看看本月花销<small>在本机汇总月簿记录</small>
-          </span>
-          <ArrowUpRight />
-        </button>
-        <button onClick={() => start('remember')}>
-          <span className="tile plum">
-            <Feather />
-          </span>
-          <span>
-            记住我的偏好<small>让下次回答更合心意</small>
-          </span>
-          <ArrowUpRight />
-        </button>
-      </div>
-    </div>
-  )
-}
-
 export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const [v, setV] = useState(initial)
-  const [page, setPage] = useState<Page>(pageFromHash())
+  const [page, selectPage] = useState<Page>(pageFromHash)
+  const [direction, setDirection] = useState<'forward' | 'back'>('forward')
+  const selectedTab = useRef(page)
+  const setPage = useCallback((next: Page) => {
+    const index = (p: Page) => tabs.findIndex((t) => t[0] === p)
+    if (next === selectedTab.current) return
+    setDirection(index(next) < index(selectedTab.current) ? 'back' : 'forward')
+    selectedTab.current = next
+    selectPage(next)
+  }, [])
   const [panel, setPanel] = useState<'history' | 'settings' | 'mode'>()
   const [currentId, setId] = useState<string>(uid)
   const [transient, setTransient] = useState<Turn[]>([])
   const [privateMode, setPrivate] = useState(false)
   const [credentials, setKeys] = useState<Keys>(newKeys)
   const [relay, setRelay] = useState<RelaySession>()
-  const [pairing, setPairing] = useState<Invitation | true | undefined>(() =>
+  const [pairing, setPairing] = useState<Invitation | true | 'scan' | undefined>(() =>
     consumePair(new URL(location.href), (p) => history.replaceState(null, '', p)),
   )
   // 其他窗口更换服务地址时，绝不能把旧会话密钥交给新服务。
@@ -230,7 +185,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       window.removeEventListener('ledger-notifications', sync)
       document.removeEventListener('visibilitychange', active)
     }
-  }, [refresh, toast])
+  }, [refresh, toast, setPage])
   const chat = v.chats.find((c) => c.id === currentId)
   const turns = [
     ...(chat?.turns || []),
@@ -345,6 +300,11 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   }
   function start(kind: string) {
     if (kind === 'search') navigate('web')
+    if (kind === 'pair') setPairing('scan')
+    if (kind === 'settings') setPanel('settings')
+    if (kind === 'history') setPanel('history')
+    if (kind === 'entry') navigate('ledger', '记一笔')
+    if (kind === 'ask') inputRef.current?.focus()
     if (kind === 'spend') void send('本月支出按分类统计', 'local')
     if (kind === 'remember') {
       if (privateMode || !v.settings.memory) {
@@ -392,11 +352,22 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const ModeIcon = modes[mode][2]
   const openChat = !!turns.length || pending?.web === false
   return (
-    <div className={'shell ' + (page === 'chat' && !openChat ? 'home' : '')}>
+    <div
+      onPointerDownCapture={tapDown}
+      onClickCapture={tapClick}
+      data-page={page}
+      data-direction={direction}
+      className={'shell ' + (page === 'chat' && !openChat ? 'home' : '')}
+    >
       <header className="bar">
-        {page === 'chat' && <img src="./icons/mark.svg" className="brand" alt="" />}
+        <span className="brand" aria-hidden>
+          <Cat size={22} strokeWidth={1.7} />
+        </span>
         <h1>{pageName[page]}</h1>
-        {privateMode && <span className="tag">临时</span>}
+        {page === 'chat' && privateMode && <span className="tag">临时</span>}
+        {page === 'chat' && !openChat && (
+          <IconButton label="打开搜索" icon={Search} onClick={() => navigate('web')} />
+        )}
         {page === 'chat' && openChat && (
           <IconButton
             icon={CirclePlus}
@@ -419,7 +390,15 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         <>
           <div className="page chat-log">
             {!openChat ? (
-              <Welcome nickname={v.settings.nickname} start={start} />
+              <Welcome
+                nickname={v.settings.nickname}
+                start={start}
+                remember={v.settings.memory}
+                privateMode={privateMode}
+                paired={!!relay}
+                expiresAt={relay?.expiresAt}
+                model={relay?.model || (v.settings.useModel ? v.settings.model : '')}
+              />
             ) : (
               <>
                 {turns.map((t, i) => (
@@ -431,8 +410,16 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                       go={go}
                       saved={!!chat?.turns.some((old) => old.id === t.id)}
                       retry={
-                        i === turns.length - 1 && !busy && !t.localOnly && !t.action
-                          ? () => void send(t.question, t.trace.queries.length ? 'web' : mode)
+                        i === turns.length - 1 &&
+                        !busy &&
+                        ((!t.localOnly && !t.action) ||
+                          t.trace.method === 'empty' ||
+                          t.trace.method === 'unavailable')
+                          ? () =>
+                              void send(
+                                t.question,
+                                t.trace.queries.length ? (mode === 'deep' ? 'deep' : 'web') : mode,
+                              )
                           : undefined
                       }
                     />
@@ -449,16 +436,11 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             )}
           </div>
           <div className="composer-wrap">
-            {!openChat && !privateMode && (
-              <button className="model-status" onClick={() => setPanel('settings')} disabled={busy}>
-                <i className={relay || v.settings.useModel ? 'online' : ''} />
-                {relay
-                  ? '电脑 · ' + relay.model
-                  : v.settings.useModel
-                    ? '已选择 ' + v.settings.model
-                    : '本机模式 · 连接对话模型'}
-                <ChevronRight size={13} />
-              </button>
+            {mode !== 'auto' && !privateMode && (
+              <div className="mode-hint" role="status">
+                <ModeIcon size={14} />
+                {modes[mode][1]}
+              </div>
             )}
             {privateMode && (
               <p className="private-hint">不保存对话，不读写记忆。联网和模型设置仍然生效。</p>
@@ -469,7 +451,15 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                 aria-label="消息"
                 rows={1}
                 maxLength={3000}
-                placeholder="问我，或记下一件事…"
+                placeholder={
+                  mode === 'web' || mode === 'deep'
+                    ? '输入要查的公开问题…'
+                    : mode === 'local'
+                      ? '查询手机上的记忆或账目…'
+                      : relay || v.settings.useModel
+                        ? '今天想聊点什么？'
+                        : '搜索、记账，或记住一个偏好…'
+                }
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -585,14 +575,20 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
               <article className="panel result">
                 <div className="meta">
                   <Globe2 size={16} />
-                  {webTurn.trace.method === 'device'
-                    ? '本机提示'
-                    : webTurn.trace.method === 'grounded'
-                      ? '联网回答'
-                      : '检索摘要'}{' '}
-                  · {webTurn.question.slice(0, 43)}
+                  {stateLabel(webTurn)} · {webTurn.question.slice(0, 43)}
                 </div>
-                <ResponseView {...common} turn={stored || webTurn} go={go} saved={!!stored} web />
+                <ResponseView
+                  {...common}
+                  turn={stored || webTurn}
+                  go={go}
+                  saved={!!stored}
+                  web
+                  retry={
+                    !busy && (webTurn.trace.method === 'empty' || webTurn.trace.method === 'unavailable')
+                      ? () => void send(webTurn.question, searchType === '深搜' ? 'deep' : 'web', true)
+                      : undefined
+                  }
+                />
                 {stored && webTurn.evidence.length > 0 && (
                   <button
                     className="soft-btn"
@@ -711,18 +707,27 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       {page === 'growth' && <Growth {...common} />}
       {page === 'ledger' && <LedgerPage invoke={invoke} initialText={draft} />}
       <nav aria-label="主要功能">
+        <i
+          aria-hidden="true"
+          style={{ transform: 'translateX(' + 100 * tabs.findIndex(([id]) => id === page) + '%)' }}
+        />
         {tabs.map(([id, label, Icon]) => (
-          <button key={id} aria-current={id === page ? 'page' : undefined} onClick={() => navigate(id)}>
-            <span>
-              <Icon size={22} strokeWidth={id === page ? 2.25 : 1.8} />
-            </span>
-            {label}
+          <button
+            key={id}
+            title={label}
+            aria-label={label}
+            aria-current={id === page ? 'page' : undefined}
+            onClick={() => navigate(id)}
+          >
+            <Icon size={19} strokeWidth={id === page ? 1.9 : 1.65} />
+            <span>{label}</span>
           </button>
         ))}
       </nav>
       {pairing && (
         <PairSheet
-          initial={pairing === true ? undefined : pairing}
+          initial={typeof pairing === 'object' ? pairing : undefined}
+          autoScan={pairing === 'scan'}
           close={() => setPairing(undefined)}
           connected={(connection) => {
             setRelay(connection)

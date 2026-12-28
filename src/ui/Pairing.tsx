@@ -9,19 +9,23 @@ import {
   type RelaySession,
 } from '../core/relay'
 import { Sheet } from './kit'
+import { ScanPair } from './ScanPair'
 import './Pairing.css'
 
 export function PairSheet({
   initial,
+  autoScan = false,
   close,
   connected,
 }: {
   initial?: Invitation
+  autoScan?: boolean
   close: () => void
   connected: (s: RelaySession) => void
 }) {
   const [link, setLink] = useState('')
-  const invite = initial ?? parsePair(link)
+  const [scanned, setScanned] = useState(initial)
+  const invite = scanned ?? parsePair(link)
   const [error, setError] = useState('')
   const [waiting, setWaiting] = useState(false)
   const request = useRef<AbortController | undefined>(undefined)
@@ -50,12 +54,24 @@ export function PairSheet({
         close()
       }}
     >
-      <div className="connection-badge">
-        <Laptop size={24} />
-      </div>
-      {!initial && (
+      {invite && (
+        <div className="connection-badge">
+          <Laptop size={24} />
+        </div>
+      )}
+      {!invite && (
+        <ScanPair
+          autoScan={autoScan}
+          onRead={(value) => {
+            setScanned(value)
+            setError('')
+            setLink('')
+          }}
+        />
+      )}
+      {!scanned && (
         <label className="form-line">
-          电脑生成的配对链接
+          或粘贴电脑生成的配对链接
           <input
             type="password"
             placeholder="在这里粘贴完整链接"
@@ -80,27 +96,43 @@ export function PairSheet({
         </>
       ) : (
         <p className="fine">
-          {link
-            ? '链接无效，请从电脑重新复制。'
-            : '可以直接用手机浏览器扫描电脑上的专属二维码。请勿粘贴模型密钥。'}
+          {link ? '链接无效，请从电脑重新复制。' : '请使用电脑上的私人配对卡，请勿粘贴模型密钥。'}
         </p>
       )}
-      <div className="pair-note">
-        <ShieldCheck size={18} />
-        <div>
-          模型密钥留在电脑上。手机和电脑间的消息会加密。电脑会将问题发给模型或搜索服务，可能产生费用。
-          月簿、长期记忆和配对前的聊天记录留在手机上。
+      {scanned && (
+        <button
+          disabled={waiting}
+          className="text-btn"
+          onClick={() => {
+            setScanned(undefined)
+            setError('')
+          }}
+        >
+          换一张配对码
+        </button>
+      )}
+      {invite && (
+        <div className="pair-note">
+          <ShieldCheck size={18} />
+          <div>
+            模型密钥留在电脑上。手机和电脑间的消息会加密。电脑会将问题发给模型或搜索服务，可能产生费用。
+            月簿、长期记忆和配对前的聊天记录留在手机上。
+          </div>
         </div>
-      </div>
+      )}
       {error && (
         <p className="notice" role="alert">
           {error}
         </p>
       )}
-      <button className="primary" type="button" onClick={pair} disabled={!invite || waiting}>
-        {waiting ? '正在连接…' : '确认配对'}
-      </button>
-      <p className="fine pair-foot">只在当前页面生效，刷新后可重新扫码。</p>
+      {invite && (
+        <>
+          <button className="primary" type="button" onClick={pair} disabled={!invite || waiting}>
+            {waiting ? '正在连接…' : '确认配对'}
+          </button>
+          <p className="fine pair-foot">只在当前页面生效，刷新后可重新扫码。</p>
+        </>
+      )}
     </Sheet>
   )
 }
@@ -131,7 +163,7 @@ export function ComputerPanel({
             <ScanLine size={20} />
             配对电脑
           </span>
-          <small>使用临时链接</small>
+          <small>扫码配对 · 粘贴链接</small>
         </button>
       </div>
     )
@@ -196,6 +228,12 @@ export function ComputerPanel({
           {error}
         </p>
       )}
+      <button className="line-link" onClick={open}>
+        <span className="pair-item">
+          <ScanLine size={19} />
+          重新扫码配对
+        </span>
+      </button>
       <button className="soft-btn" onClick={disconnect}>
         <Unplug size={16} />
         断开配对

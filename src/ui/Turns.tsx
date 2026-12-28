@@ -98,7 +98,12 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web 
   const notes = v.memories.filter((n) => t.trace.notes.includes(n.id))
   const applied = v.routines.filter((r) => t.trace.applied.includes(r.id))
   const canLearn =
-    saved && !t.feedback && !t.localOnly && v.settings.evolve && t.trace.method !== 'device'
+    saved &&
+    !t.feedback &&
+    !t.localOnly &&
+    v.settings.evolve &&
+    ['extract', 'grounded', 'model'].includes(t.trace.method)
+  const missed = t.trace.method === 'empty' || t.trace.method === 'unavailable'
   function feedback(val: Habit | 'ok' | 'bad') {
     setSheet(undefined)
     let learned = ''
@@ -149,10 +154,30 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web 
       {!web && (
         <div className="answer-head">
           <img src="./icons/mark.svg" alt="" />
-          小喵 <span>{stateLabel(t)}</span>
+          小喵{' '}
+          <span
+            className={
+              t.trace.method === 'grounded' || t.trace.method === 'extract' ? 'network-state' : ''
+            }
+          >
+            {stateLabel(t)}
+            {t.evidence.length > 0 ? ' · ' + t.evidence.length + ' 条来源' : ''}
+          </span>
         </div>
       )}
       <CitedAnswer turn={t} />
+      {t.evidence.some((s) => s.engine.includes('Open-Meteo')) && (
+        <p className="fine weather-credit">
+          天气数据来自{' '}
+          <a href="https://open-meteo.com/" target="_blank" rel="noreferrer noopener">
+            Open-Meteo
+          </a>{' '}
+          · 地名来自{' '}
+          <a href="https://www.geonames.org/" target="_blank" rel="noreferrer noopener">
+            GeoNames
+          </a>
+        </p>
+      )}
       {t.suggestion && saved && !t.suggestedState && (
         <div className="note-proposal">
           <b>
@@ -189,6 +214,9 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web 
           {t.evidence.length} 条来源 <ChevronRight size={14} />
         </button>
       )}
+      {missed && !!t.trace.queries.length && (
+        <p className="fine">检索词 · {t.trace.queries.join('、')}</p>
+      )}
       {t.trace.warnings.length > 0 && <p className="fine">{t.trace.warnings.join('。')}</p>}
       <div className="actions">
         <button
@@ -224,8 +252,9 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web 
           </span>
         )}
         {retry && (
-          <button aria-label="重新回答" onClick={retry}>
+          <button aria-label={missed ? '重新搜索' : '重新回答'} onClick={retry}>
             <RefreshCw />
+            {missed && '重新搜索'}
           </button>
         )}
         <button className="more" onClick={() => setSheet('trace')}>

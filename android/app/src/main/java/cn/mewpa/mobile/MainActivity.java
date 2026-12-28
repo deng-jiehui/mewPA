@@ -1,6 +1,8 @@
 package cn.mewpa.mobile;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
@@ -8,10 +10,12 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebMessage;
@@ -36,7 +40,9 @@ import java.util.Map;
 public final class MainActivity extends Activity {
     private static final String ORIGIN = WebPolicy.ORIGIN;
     private static final String INDEX = WebPolicy.INDEX;
-    private static final int IMPORT = 101, EXPORT = 102;
+    private static final int IMPORT = 101, EXPORT = 102, CAMERA = 103;
+    private PermissionRequest pendingCamera;
+    private boolean cameraDialog;
     private static volatile WeakReference<MainActivity> active = new WeakReference<>(null);
     private WebView browser;
     private WebMessagePort channel;
@@ -80,7 +86,7 @@ public final class MainActivity extends Activity {
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.0");
+        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.1");
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
         WebView.setWebContentsDebuggingEnabled(false);
         browser.setWebViewClient(new WebViewClient() {
@@ -119,17 +125,45 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                releaseCameraRequest();
                 disconnect();
             }
         });
         browser.setWebChromeClient(new WebChromeClient() {
             @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                if (cameraDialog || !canUseCamera(request)) {
+                    request.deny();
+                    return;
+                }
+                if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    grantVideo(request);
+                    return;
+                }
+                pendingCamera = request;
+                cameraDialog = true;
+                try {
+                    requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA);
+                } catch (RuntimeException unavailable) {
+                    cameraDialog = false;
+                    releaseCameraRequest();
+                }
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (pendingCamera == request) pendingCamera = null;
+            }
+
+            @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result, FileChooserParams params) {
                 if (!WebPolicy.isPage(view.getUrl()) || choose != null) return false;
                 choose = result;
+                String[] accepts = params.getAcceptTypes();
+                boolean images = accepts != null && accepts.length == 1 && "image/*".equals(accepts[0]);
                 Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("*/*")
+                        .setType(images ? "image/*" : "*/*")
                         .putExtra(Intent.EXTRA_LOCAL_ONLY, true);
                 try {
                     startActivityForResult(pick, IMPORT);
@@ -180,6 +214,38 @@ public final class MainActivity extends Activity {
         channel = null;
     }
 
+    private boolean canUseCamera(PermissionRequest request) {
+        return !isFinishing() && !isDestroyed() && request.getOrigin() != null
+                && WebPolicy.allowCamera(browser.getUrl(), request.getOrigin().toString(), request.getResources());
+    }
+
+    private static void grantVideo(PermissionRequest request) {
+        request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+    }
+
+    private void releaseCameraRequest() {
+        PermissionRequest request = pendingCamera;
+        pendingCamera = null;
+        if (request != null) request.deny();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != CAMERA) return;
+        cameraDialog = false;
+        PermissionRequest request = pendingCamera;
+        pendingCamera = null;
+        if (request == null) return;
+        if (permissions.length == 1 && Manifest.permission.CAMERA.equals(permissions[0])
+                && results.length == 1 && results[0] == PackageManager.PERMISSION_GRANTED
+                && canUseCamera(request)) {
+            grantVideo(request);
+        } else {
+            request.deny();
+        }
+    }
+
     private void send(String data) {
         if (!isDestroyed() && channel != null && WebPolicy.isPage(browser.getUrl())) {
             channel.postMessage(new WebMessage(data));
@@ -202,7 +268,11 @@ public final class MainActivity extends Activity {
             if (!id.matches("[0-9]{1,12}")) return;
             String method = call.getString("method");
             JSONObject args = call.getJSONObject("args");
-            if (method.equals("openSettings")) {
+            if (method.equals("tap") && "0".equals(id)) {
+                if (browser.hasWindowFocus() && WebPolicy.isPage(browser.getUrl())) {
+                    browser.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                }
+            } else if (method.equals("openSettings")) {
                 boolean opened = openSettings();
                 reply(id, opened, opened ? null : "请在系统设置中打开“通知使用权”");
             } else if (method.equals("setEnabled") && args.getBoolean("enabled")) {
@@ -340,12 +410,16 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         if (active.get() == this) active.clear();
+        if (!cameraDialog && WebPolicy.isPage(browser.getUrl())) {
+            browser.evaluateJavascript("window.dispatchEvent(new Event('mew-pause'))", null);
+        }
         browser.onPause();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        releaseCameraRequest();
         if (choose != null) choose.onReceiveValue(null);
         choose = null;
         exportPayload = null;

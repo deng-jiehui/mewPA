@@ -34,7 +34,7 @@ export interface Trace {
   notes: string[]
   applied: string[]
   warnings: string[]
-  method: 'device' | 'extract' | 'model' | 'grounded'
+  method: 'device' | 'extract' | 'model' | 'grounded' | 'empty' | 'unavailable' | 'protected'
 }
 export interface Turn {
   id: string

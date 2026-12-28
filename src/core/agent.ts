@@ -1,7 +1,9 @@
 import { type Turn, type Memory, type Mode, type Vault, uid, emptyTrace } from './state'
 import { current, rankMemories, learn, detectNote, blocked } from './memory'
 import { choose, topicFor } from './routines'
-import { webSearch, avoidsWeb } from './search'
+import { webSearch, avoidsWeb, planQueries } from './search'
+import { searchConversation } from './chatSearch'
+import { subjectOf, weatherIntent, needsCity } from './publicTopics'
 import { askModel } from './model'
 import { bm25 } from './ranking'
 import { readRelayReport, relayCall, relayMessage, type RelayOptions } from './relay'
@@ -38,9 +40,15 @@ export function isPrivateQuery(text: string) {
   return blocked(text) || personalFinance.test(text) || personal.test(text)
 }
 export function stateLabel(t: Turn) {
-  return { device: '本机处理', extract: '联网摘录', model: '模型回答', grounded: '联网回答' }[
-    t.trace.method
-  ]
+  return {
+    device: '本机处理',
+    extract: '联网摘录',
+    model: '模型回答',
+    grounded: '联网回答',
+    empty: '联网未找到结果',
+    unavailable: '联网失败',
+    protected: '隐私保护 · 未联网',
+  }[t.trace.method]
 }
 function quickRecall(v: Vault, q: string, now: number) {
   const active = current(v, now)
@@ -135,8 +143,10 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     turn.localOnly = !!opts.private
     return { turn, write: opts.write, volatile: !!opts.private || temp || !setup.history }
   }
-  if (blocked(question))
+  if (blocked(question)) {
+    trace.method = 'protected'
     return finish('这条消息可能包含私密凭据或身份信息。已停止处理，不会联网或保存。', { private: true })
+  }
   const response = await session.ledger(question, date)
   if (response || personalFinance.test(question))
     return finish(response ?? '账本只在本机处理。请在月簿中记账，或问“本月支出多少”。', {
@@ -233,16 +243,21 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     (!offline &&
       (mode === 'web' ||
         mode === 'deep' ||
-        (setup.autoWeb && networkIntent.test(question)) ||
+        (setup.autoWeb &&
+          (networkIntent.test(question) || !!weatherIntent(question) || !!subjectOf(question))) ||
         (setup.autoWeb &&
           !setup.useModel &&
           factual.test(question) &&
           !isPrivateQuery(question) &&
           turn.topic === 'chat')))
-  if (web && isPrivateQuery(question))
+  if (!offline && (web || setup.autoWeb) && needsCity(question))
+    return finish('想查哪个城市的天气？例如「北京明天天气」。不需要提供精确地址。', { private: true })
+  if (web && isPrivateQuery(question)) {
+    trace.method = 'protected'
     return finish('这句话包含个人信息，未发送给搜索服务。请单独输入想查的公开关键词。', {
       private: true,
     })
+  }
   if (web) turn.topic = 'research'
   const rules = temp ? [] : choose(v, turn.topic, question)
   const notes = temp ? [] : rankMemories(v, question, now)
@@ -265,23 +280,37 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
         /对比|比较|交叉核对/.test(question),
       official: rules.some((r) => r.rule === 'official') || /官网|官方/.test(question),
     }
+    const planned = planQueries(question)
+    if (!planned.length)
+      return finish('没有发送查询。请输入简短的公开问题，去掉链接和附加指令。', { private: true })
     let result
-    if (session.relay) {
-      session.step?.('正在通过电脑检索公开资料')
-      try {
-        result = readRelayReport(await relayCall(session, 'search', { query: question, ...lookup }))
-      } catch (e) {
-        return finish(relayMessage(e), { action: 'settings', private: true })
-      }
-    } else {
-      result = await webSearch(question, setup, {
-        ...lookup,
-        key: session.searchKey,
-        now,
-        step: session.step,
-        signal: session.signal,
-        fetcher: session.fetcher,
-      })
+    trace.queries = planned
+    try {
+      result = await searchConversation(
+        question,
+        async (query) => {
+          if (session.relay) {
+            session.step?.('正在通过电脑检索公开资料')
+            return readRelayReport(await relayCall(session, 'search', { query, ...lookup }))
+          }
+          return webSearch(query, setup, {
+            ...lookup,
+            key: session.searchKey,
+            now,
+            step: session.step,
+            signal: session.signal,
+            fetcher: session.fetcher,
+          })
+        },
+        { now, step: session.step, signal: session.signal, fetcher: session.fetcher },
+      )
+    } catch (e) {
+      if (session.signal?.aborted) throw e
+      trace.method = 'unavailable'
+      return finish(
+        session.relay ? relayMessage(e) : '联网检索暂时失败，请稍后重试或检查搜索服务设置。',
+        { action: 'settings', private: true },
+      )
     }
     Object.assign(trace, {
       channels: result.channels,
@@ -289,13 +318,15 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       warnings: result.warnings,
     })
     turn.evidence = result.evidence
-    if (!turn.evidence.length)
+    if (!turn.evidence.length) {
+      trace.method = result.channels.some((c) => !c.ok) ? 'unavailable' : 'empty'
       return finish(
-        result.channels.some((c) => c.ok)
-          ? '本次没有找到足够的公开证据。可以缩短关键词，或换一个检索源。'
+        trace.method === 'empty'
+          ? '已联网，但没有找到相关资料。可以缩短问题或换个关键词。'
           : '检索源暂时没有响应，无法核实。请检查网络或调整搜索设置。',
         { action: 'settings' },
       )
+    }
   }
   if (modelAllowed) {
     session.step?.('正在组织回答')

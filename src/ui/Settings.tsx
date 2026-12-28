@@ -1,5 +1,5 @@
 import { feedList } from '../core/feeds'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ShieldCheck,
   Check,
@@ -45,6 +45,13 @@ export function Settings({
   openPair,
   disconnect,
 }: Props) {
+  useEffect(() => {
+    const background = document.querySelectorAll<HTMLElement>(
+      '.shell > :not(.subscreen, dialog, .toast, [inert])',
+    )
+    background.forEach((node) => (node.inert = true))
+    return () => background.forEach((node) => (node.inert = false))
+  }, [])
   const [form, setForm] = useState({ ...v.settings })
   const [feeds, setFeeds] = useState((v.settings.newsFeeds || []).join('\n'))
   const [secret, setSecret] = useState({ ...keys })
@@ -210,7 +217,7 @@ export function Settings({
             onChange={(autoWeb) => set({ autoWeb })}
           />
           {relay ? (
-            <p className="fine">电脑会查询内置的公开来源。自选搜索服务和新闻订阅不会发送给电脑。</p>
+            <p className="fine">电脑检索公开资料。手机可直接补查词典或城市天气，不附带对话和密钥。</p>
           ) : (
             <>
               <label className="form-line">
@@ -297,7 +304,7 @@ export function Settings({
         <div className="panel guide">
           <h3>
             <ShieldCheck size={17} />
-            mewPA · 1.0 预览版
+            mewPA · 1.1 预览版
           </h3>
           <p>
             {nativeLedger.available

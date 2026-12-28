@@ -15,7 +15,7 @@ test('模拟原生通知端口，写入后确认、重投不重复、清空后�
     configurable: true,
   })
   const { LedgerEngine } = await import('../src/ledger/engine.ts')
-  const { nativeLedger } = await import('../src/ledger/android-bridge.ts')
+  const { nativeLedger, tapHaptic } = await import('../src/ledger/android-bridge.ts')
   assert.equal(nativeLedger.available, true)
   const engine = new LedgerEngine()
   const bridge = new MessageChannel(),
@@ -30,6 +30,7 @@ test('模拟原生通知端口，写入后确认、重投不重复、清空后�
     )
   send('https://external.invalid', rejected)
   send(origin, bridge)
+  let haptics = 0
   let queue = [
     {
       id: 'test-notification',
@@ -49,6 +50,10 @@ test('模拟原生通知端口，写入后确认、重投不重复、清空后�
     const { method, id, args } = JSON.parse(value)
     let result: unknown = null
     switch (method) {
+      case 'tap':
+        haptics++
+        assert.deepEqual(args, {})
+        return
       case 'status':
         result = { enabled: true, authorized: true, pending: queue.length }
         break
@@ -75,7 +80,9 @@ test('模拟原生通知端口，写入后确认、重投不重复、清空后�
     bridge.port1.postMessage(JSON.stringify({ id, ok: true, result }))
   })
   try {
+    tapHaptic()
     await assert.rejects(() => engine.handle('local', 'sync', {}), /未确认/)
+    assert.equal(haptics, 1)
     assert.equal(updated, 1)
     const first = (await engine.handle('local', 'read', {})) as LedgerState
     assert.equal(first.rows[0].amountFen, 2100)

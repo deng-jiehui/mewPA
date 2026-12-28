@@ -315,7 +315,7 @@ export function Growth({ v, change, toast }: Screen) {
       <div className="panel">
         <Toggle
           label="从反馈中学习"
-          hint="按场景调整回答和检索方式"
+          hint="根据你对不同回答的评价，试用合适的偏好"
           checked={v.settings.evolve}
           onChange={(value) =>
             void change((s) => {
@@ -323,6 +323,14 @@ export function Growth({ v, change, toast }: Screen) {
             })
           }
         />
+        <div className="workflow">
+          {(['trial', 'active', 'paused'] as const).map((stage) => (
+            <div key={stage}>
+              <b>{v.routines.filter((r) => r.stage === stage).length}</b>
+              <small>{stages[stage]}</small>
+            </div>
+          ))}
+        </div>
       </div>
       <div className="section-title">
         <h2>我的习惯</h2>
@@ -343,7 +351,7 @@ export function Growth({ v, change, toast }: Screen) {
         <Empty icon={Flower2} title={history ? '还没有历史版本' : '从一次反馈开始'}>
           {history
             ? '替换和回退的习惯会出现在这里。'
-            : '在一条回答下选择「调整」，告诉我下次怎样做更合适。'}
+            : '点回答下方的「调整」，新偏好会先试用。再获得两次有效认可后转为常用。'}
         </Empty>
       )}
       {all.map((r) => (
@@ -364,11 +372,16 @@ export function Growth({ v, change, toast }: Screen) {
         </button>
       ))}
       <div className="panel guide">
-        <h3>习惯怎样生效？</h3>
-        <p>
-          你可以主动设置偏好。两个不同问题上的好评也能让小喵发现相同的回答方式。新习惯先试用，再获得两次不同问题的有效认可才转为常用。点「不合适」可回退本次采用的习惯。
-        </p>
-        <p>本次要求优先。只调整有限的回答和检索策略，不能修改程序、付款或代你操作设备。</p>
+        <details className="growth-info">
+          <summary>
+            习惯怎样生效？
+            <ChevronRight size={16} />
+          </summary>
+          <p>
+            你可以主动设置偏好。两个不同问题上的好评也能让小喵发现相同的回答方式。新习惯先试用，再获得两次不同问题的有效认可才转为常用。点「不合适」可回退本次采用的习惯。
+          </p>
+          <p>本次要求优先。只调整有限的回答和检索策略，不能修改程序、付款或代你操作设备。</p>
+        </details>
       </div>
       {create && (
         <Sheet title="添加习惯" onClose={() => setCreate(false)}>

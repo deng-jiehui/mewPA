@@ -12,6 +12,10 @@
 
 ## 实时网页
 
+助手页和搜索页使用相同的公开检索流程。存在性和词义问题先提取主题，用原问题组织最终回答。过滤只匹配提问套话的结果。对短中文词缺乏可靠命中时，手机可向[维基词典](https://zh.wiktionary.org/)补查词义，不附带密钥或历史记录。没有可核实材料时区分检索失败和未找到结果，允许重试。账本与敏感内容不走此流程。
+
+城市天气使用 [Open-Meteo 预报](https://open-meteo.com/en/docs)和[地名查找](https://open-meteo.com/en/docs/geocoding-api)（GeoNames）。只使用输入的城市，不请求定位。提供近三天的预报，数据暂不可用时不使用旧网页替代。免费天气接口用于个人非商业试用，其他部署请遵守[服务条款](https://open-meteo.com/en/terms)。
+
 公开索引采用 [Mwmbl](https://developer.mwmbl.org/)，并按语言查询 [MediaWiki](https://www.mediawiki.org/wiki/API:Search)。论文可附加 [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) 和 [DataCite](https://support.datacite.org/docs/api-queries)。服务设置可选择自建 [SearXNG](https://docs.searxng.org/dev/search_api.html) 或 [Tavily](https://docs.tavily.com/documentation/api-reference/endpoint/search)。各服务可能有跨域、网络、限额或授权限制。公开源的收录范围有限，新闻不保证覆盖全部地区和主题。
 
 消息中的单个公开实体会查找规范词条与重定向。论文模式去除检索意图词再检索，优先展示出版记录。新闻模式要求来源有明确日期，并过滤过期和未来时间。除维基新闻外，中文问题使用[中新网即时订阅](https://www.chinanews.com.cn/rss/scroll-news.xml)，相关航天问题还会读取 [NASA](https://www.nasa.gov/) 和 [Spaceflight News API](https://api.spaceflightnewsapi.net/v4/docs/)。可以在设置中添加最多三个支持跨域的公开 HTTPS RSS 或 Atom 地址。固定订阅下载到本机再做匹配，不会向订阅站点发送问题。订阅只解析带日期的同站条目。

@@ -89,6 +89,15 @@ async function call<T>(method: string, args: Record<string, unknown> = {}): Prom
   })
 }
 
+export function tapHaptic() {
+  if (!available || !port) return
+  try {
+    port.postMessage(JSON.stringify({ id: '0', method: 'tap', args: {} }))
+  } catch {
+    /* 页面切换期间可忽略的轻触反馈。 */
+  }
+}
+
 export const nativeLedger = Object.freeze({
   available,
   status: () => call<NativeStatus>('status'),

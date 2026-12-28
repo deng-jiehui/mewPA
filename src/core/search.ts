@@ -4,7 +4,8 @@ import { bm25, terms, similarity } from './ranking'
 import { lookupFocus, readField } from './details'
 import { blocked } from './memory'
 import { fetchJob, jobsFor, domainKey, cleanText } from './providers'
-import type { Fetcher } from './http'
+import { NetworkError, type Fetcher } from './http'
+import { subjectOf } from './publicTopics'
 export { cleanText, safeLink, domainKey } from './providers'
 export { trustedEndpoint } from './http'
 
@@ -16,14 +17,16 @@ export function avoidsWeb(s: string) {
 export function planQueries(s: string, deep = false) {
   if (avoidsWeb(s) || blocked(s) || s.length > 500 || /https?:\/\/|file:\/|\x60{3}|[<>]|[\r\n]/i.test(s))
     return []
-  const q = s
-    .trim()
-    .replace(
-      /^(?:麻烦|请|帮我|帮忙|联网|上网|在网上|网上|网络|搜索|搜一搜|搜一下|查一下|查一查|检索|核实|查找|查询|深度|搜|[：:,，\s])+/,
-      '',
-    )
-    .replace(/(?:[\s，,。！!?？]+|的资料|的相关信息)$/g, '')
-    .trim()
+  const q =
+    subjectOf(s) ??
+    s
+      .trim()
+      .replace(
+        /^(?:麻烦|请|帮我|帮忙|联网|上网|在网上|网上|网络|搜索|搜一搜|搜一下|查一下|查一查|检索|核实|查找|查询|深度|搜|[：:,，\s])+/,
+        '',
+      )
+      .replace(/(?:[\s，,。！!?？]+|的资料|的相关信息)$/g, '')
+      .trim()
   if (!q || q.length > 200) return []
   const queries = [q]
   if (deep) {
@@ -132,6 +135,11 @@ export async function webSearch(
       byUrl.set(row.url, rec)
     }
   }
+  const limited = batches.some(
+    (batch) =>
+      batch.status === 'rejected' && batch.reason instanceof NetworkError && batch.reason.status === 429,
+  )
+  if (limited) warnings.push('部分检索源暂时限流（HTTP 429）')
   const errors = [...new Set(channels.filter((e) => !e.ok).map((e) => e.name))]
   if (errors.length) warnings.push(errors.join('、') + ' 暂时没有响应，结果可能不完整')
   if (lost) warnings.push('已排除无明确日期或不在时段内的报道')

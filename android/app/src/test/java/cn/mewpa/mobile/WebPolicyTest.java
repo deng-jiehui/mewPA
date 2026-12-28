@@ -35,6 +35,17 @@ public final class WebPolicyTest {
         check(!WebPolicy.service(host + "/private", false));
         check(!WebPolicy.service("https://appassets.androidplatform.net:8443/private", false));
         check(!WebPolicy.service("https://evil.example.org/a.js", true));
+        String video = "android.webkit.resource.VIDEO_CAPTURE";
+        String[] capture = new String[]{video};
+        check(WebPolicy.allowCamera(host + "/index.html", host, capture));
+        check(WebPolicy.allowCamera(host + "/index.html#chat", host + "/", capture));
+        check(!WebPolicy.allowCamera(host + "/other.html", host, capture));
+        check(!WebPolicy.allowCamera(host + "/index.html", host + ".invalid", capture));
+        check(!WebPolicy.allowCamera(host + "/index.html", "https://example.com", capture));
+        check(!WebPolicy.allowCamera(host + "/index.html", host, new String[]{video, "android.webkit.resource.AUDIO_CAPTURE"}));
+        check(!WebPolicy.allowCamera(host + "/index.html", host, new String[]{"android.webkit.resource.AUDIO_CAPTURE"}));
+        check(!WebPolicy.allowCamera(host + "/index.html", host, new String[]{}));
+        check(!WebPolicy.allowCamera(null, host, capture));
         System.out.println("应用来源检查通过 " + passed + " 项");
     }
 }

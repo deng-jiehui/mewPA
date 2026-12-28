@@ -5,16 +5,14 @@ import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { unzipSync } from 'fflate'
 
-const apk = process.env.MEWPA_APK || 'android/release/mewPA-1.0-debug.apk'
+const apk = process.env.MEWPA_APK || 'android/release/mewPA-1.1-debug.apk'
 const aapt = process.env.AAPT2
 test('已签名的 Android 安装包包含实际应用全部静态资源，仅申请预期权限', () => {
   assert.ok(existsSync(apk), '请先构建 APK')
   const items = unzipSync(new Uint8Array(readFileSync(apk)))
   assert.equal(Buffer.from(items['classes.dex'].slice(0, 4)).toString(), 'dex\n')
   assert.ok(items['META-INF/MEWPA.RSA'])
-  const files = readdirSync('dist', { recursive: true, withFileTypes: true }).filter((e) =>
-    e.isFile(),
-  )
+  const files = readdirSync('dist', { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
   for (const item of files) {
     const name = join(item.parentPath, item.name).replaceAll('\\', '/')
     assert.deepEqual(Buffer.from(items['assets/' + name.slice(5)] || []), readFileSync(name), name)
@@ -25,9 +23,14 @@ test('已签名的 Android 安装包包含实际应用全部静态资源，仅�
   assert.match(badge.stdout, /package: name='cn\.mewpa\.mobile'/)
   assert.match(badge.stdout, /launchable-activity: name='cn\.mewpa\.mobile\.MainActivity'/)
   assert.match(badge.stdout, /uses-permission.*android\.permission\.INTERNET/)
+  assert.match(badge.stdout, /uses-permission.*android\.permission\.CAMERA/)
   assert.doesNotMatch(
     badge.stdout,
-    /uses-permission.*(?:READ_SMS|READ_CONTACTS|MANAGE_EXTERNAL_STORAGE)/,
+    /uses-feature: name='android\.hardware\.camera(?:\.autofocus|\.any)?'/,
+  )
+  assert.doesNotMatch(
+    badge.stdout,
+    /uses-permission.*(?:READ_SMS|READ_CONTACTS|MANAGE_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_EXTERNAL_STORAGE|RECORD_AUDIO)/,
   )
   const manifest = spawnSync(aapt, ['dump', 'xmltree', '--file', 'AndroidManifest.xml', apk], {
     encoding: 'utf8',

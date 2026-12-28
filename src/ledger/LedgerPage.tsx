@@ -8,7 +8,6 @@ import {
   BookOpen,
   Bus,
   CalendarDays,
-  Cat,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
@@ -24,7 +23,6 @@ import {
   Home,
   Landmark,
   MessageCircle,
-  Moon,
   Music,
   Pencil,
   Plane,
@@ -64,6 +62,7 @@ import type { BillReport } from './bills'
 import { nativeLedger } from './android-bridge'
 import type { NativeStatus } from './android-bridge'
 import license from './fflate-license.txt?raw'
+import { MonthChart, CategoryBars } from './MonthChart'
 import './ledger.css'
 
 export interface LedgerPageProps {
@@ -119,17 +118,17 @@ const pictures: Record<string, LucideIcon> = {
   card: CreditCard,
 }
 const colors = [
-  '#795bea',
-  '#f49d5e',
-  '#6baadf',
-  '#e581ab',
-  '#40b8a0',
-  '#ad86e3',
-  '#58a080',
-  '#dd7453',
-  '#d0a032',
-  '#5e81d6',
-  '#9696a4',
+  '#535ab4',
+  '#189682',
+  '#8087d6',
+  '#45b49f',
+  '#383f88',
+  '#106554',
+  '#9da6e6',
+  '#8ccfbe',
+  '#6b73af',
+  '#2a8274',
+  '#565e7d',
 ]
 const origin: Record<Entry['origin'], string> = {
   manual: '手记',
@@ -144,12 +143,12 @@ const amount = (n: number) =>
 const currentMonth = () => nowLocal().slice(0, 7)
 const monthLabel = (v: string) => v.slice(0, 4) + ' 年 ' + Number(v.slice(5)) + ' 月'
 const iconTint: Record<string, string> = {
-  餐饮: '#ae5726',
-  交通: '#286da5',
-  娱乐: '#b04f83',
-  购物: '#a9486e',
+  餐饮: '#5257b0',
+  交通: '#116f67',
+  娱乐: '#6964be',
+  购物: '#16816b',
   wechat: '#1f865c',
-  alipay: '#196ed4',
+  alipay: '#5358be',
 }
 function Badge({
   name,
@@ -158,7 +157,7 @@ function Badge({
   name: string
   icon?: LucideIcon
 }) {
-  const color = iconTint[name] || '#704fd4'
+  const color = iconTint[name] || '#565cb9'
   return (
     <span className="ml-badge" style={{ background: color + '15', color }}>
       <Icon size={19} aria-hidden />
@@ -516,13 +515,6 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
     </p>
   )
   const totals = summary.categories
-  let cursor = 0
-  const parts = totals.map(({ amount: sum }, i) => {
-    const part = (sum * 100) / summary.gross
-    const token = colors[i] + ' ' + cursor + '% ' + (cursor + part) + '%'
-    cursor += part
-    return token
-  })
   const userChoices = Object.entries(SOURCES).map(([k, v]) => (
     <option key={k} value={k}>
       {v}
@@ -563,12 +555,6 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
     })
   }
   const showMonth = tab === '概览' || tab === '明细'
-  const picture = (
-    <div className="ml-cat" aria-hidden>
-      <Moon className="ml-moon" size={20} />
-      <Cat size={46} strokeWidth={1.9} />
-    </div>
-  )
   return (
     <div className="ml-page" ref={root}>
       <input
@@ -630,7 +616,6 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
       {tab === '概览' && (
         <>
           <section className="ml-hero">
-            {picture}
             <button
               type="button"
               className="ml-privacy"
@@ -642,6 +627,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
             <div className={'ml-net ' + (String(Math.abs(summary.net)).length >= 8 ? 'ml-long' : '')}>
               {hidden ? '••••••' : money(summary.net)}
             </div>
+            <MonthChart key={month} month={month} daily={summary.daily} hidden={hidden} />
             <div className="ml-stats">
               <span>
                 消费支出<b>{money(summary.gross)}</b>
@@ -700,17 +686,9 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                 <section className="ml-card">
                   {title('支出构成', '全部分类', () => open('classes'))}
                   <div className="ml-composition">
-                    <div
-                      className="ml-wheel"
-                      style={{ background: 'conic-gradient(' + parts.join(',') + ')' }}
-                    >
-                      <div>
-                        <b>{totals.length}</b>
-                        <small>个分类</small>
-                      </div>
-                    </div>
+                    <CategoryBars totals={totals} colors={colors} hidden={hidden} />
                     <div>
-                      {totals.slice(0, 4).map((c, i) => (
+                      {totals.slice(0, 6).map((c, i) => (
                         <button
                           className="ml-legend"
                           key={c.category}
@@ -737,7 +715,9 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                       key={source}
                       name={source}
                       title={SOURCES[source as Source]}
-                      note={money(n) + ' · ' + ((n * 100) / summary.gross).toFixed(1) + '%'}
+                      note={
+                        hidden ? '••••' : money(n) + ' · ' + ((n * 100) / summary.gross).toFixed(1) + '%'
+                      }
                       run={() => {
                         go('明细')
                         setChannel(source)

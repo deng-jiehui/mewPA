@@ -19,6 +19,12 @@ final class WebPolicy {
         return url != null && (url.equals(INDEX) || url.startsWith(INDEX + "#"));
     }
 
+    static boolean allowCamera(String page, String origin, String[] resources) {
+        return isPage(page) && (ORIGIN.equals(origin) || (ORIGIN + "/").equals(origin))
+                && resources != null && resources.length == 1
+                && "android.webkit.resource.VIDEO_CAPTURE".equals(resources[0]);
+    }
+
     static String asset(String url) {
         if (url == null || !url.startsWith(ORIGIN + "/")) return null;
         try {

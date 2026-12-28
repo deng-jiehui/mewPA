@@ -9,6 +9,8 @@
 3. 到“待核对”处理转账、可能重复和退款状态不明的记录。“计入支出”适用于向个人商户转账购买商品，“记为转账”适用于资金往来或本人互转。“合并”保留原有金额、分类、时间和备注，同时保留两边的去重摘要。用途不明确时请查看支付平台原始明细。
 4. 在“更多”导出本月 CSV 或完整 JSON 备份。恢复备份时必须明确确认，恢复会替换本机账本。新备份标识为 `mewpa-ledger-1`，可读取旧月簿的 `yuebu-1` 备份。更换手机或卸载旧应用前，请先自行导出旧数据。
 
+概览显示当月净支出、退款和每日消费。细柱只汇总当天已确认的支出，左右滑动可查看指定日期的金额。隐藏金额也会收起每日消费图和分类比例。相机用于扫码配对，账本导入仍走系统文件选择器。
+
 ## 账单来源及隐私边界
 
 | 来源 | 获取方式 | 覆盖范围 |
@@ -46,7 +48,7 @@ npx tsx --test tests/ledger*.test.ts
 pwsh -File .\android\build.ps1 -Jdk 'JDK 17 安装目录'
 ```
 
-Windows 独立脚本只下载并校验指定版本的公开工具。使用 Google Maven 的 AAPT2 8.12.0-13700139、D8 8.12.30、apksig 8.12.0，以及只用作编译类库的 Robolectric Android 15。参考 [AAPT2](https://developer.android.com/tools/aapt2)、[D8](https://developer.android.com/tools/d8) 和 [APK 签名](https://developer.android.com/tools/apksigner)。正常构建需要 Node.js 22.12+、PowerShell 7、JDK 17。缓存齐全后可追加 `-Offline`。输出 `android/release/mewPA-1.0-debug.apk`，应用标识为 `cn.mewpa.mobile`，最低 Android 8.1 和较新的系统 WebView。调试签名只保存在构建机临时工具缓存，升级安装须使用同一签名。正式发布请使用自管签名。
+Windows 独立脚本只下载并校验指定版本的公开工具。使用 Google Maven 的 AAPT2 8.12.0-13700139、D8 8.12.30、apksig 8.12.0，以及只用作编译类库的 Robolectric Android 15。参考 [AAPT2](https://developer.android.com/tools/aapt2)、[D8](https://developer.android.com/tools/d8) 和 [APK 签名](https://developer.android.com/tools/apksigner)。正常构建需要 Node.js 22.12+、PowerShell 7、JDK 17。缓存齐全后可追加 `-Offline`。输出 `android/release/mewPA-1.1-debug.apk`，应用标识为 `cn.mewpa.mobile`，最低 Android 8.1 和较新的系统 WebView。调试签名只保存在构建机临时工具缓存，升级安装须使用同一签名。正式发布请使用自管签名。
 
 标准 Android 工程位于 `android/`，面向 Android 15。已有 SDK 35、JDK 17、Gradle 8.13 时，可在网页构建后进入 `android/` 执行 `gradle :app:assembleDebug`。独立打包和 Android Gradle 插件使用不同签名来源，切换版本前请先备份数据。
 
