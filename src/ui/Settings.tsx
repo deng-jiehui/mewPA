@@ -16,6 +16,8 @@ import { nativeLedger } from '../ledger/android-bridge'
 import { Toggle, Header, Sheet, errorMessage, type Screen } from './kit'
 
 import { Transfer } from './Transfer'
+import { ComputerPanel } from './Pairing'
+import type { Meter, RelaySession } from '../core/relay'
 
 export interface Keys {
   boundTo?: string
@@ -23,12 +25,28 @@ export interface Keys {
   searchKey: string
 }
 interface Props extends Screen {
+  relay?: RelaySession
+  openPair: () => void
+  disconnect: () => void
+  updateMeter: (m: Meter) => void
   keys: Keys
   saveKeys: (s: Keys) => void
   close: () => void
   reset: () => Promise<void>
 }
-export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Props) {
+export function Settings({
+  v,
+  change,
+  toast,
+  keys,
+  saveKeys,
+  close,
+  reset,
+  relay,
+  openPair,
+  disconnect,
+  updateMeter,
+}: Props) {
   const [form, setForm] = useState({ ...v.settings })
   const [feeds, setFeeds] = useState((v.settings.newsFeeds || []).join('\n'))
   const [secret, setSecret] = useState({ ...keys })
@@ -52,18 +70,19 @@ export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Pro
       if (clean.useModel) validateModel(clean)
       if (clean.endpoint) clean.endpoint = trustedEndpoint(clean.endpoint)
       if (clean.indexUrl || clean.search === 'searxng') clean.indexUrl = trustedEndpoint(clean.indexUrl)
-      if (clean.search === 'tavily' && !secret.searchKey.trim())
+      if (!relay && clean.search === 'tavily' && !secret.searchKey.trim())
         throw Error('请提供本次使用的 Tavily 密钥')
       if (
         await change((s) => {
           s.settings = clean
         })
       ) {
-        saveKeys({
-          boundTo: clean.endpoint,
-          modelKey: clean.useModel ? secret.modelKey.trim() : '',
-          searchKey: clean.search === 'tavily' ? secret.searchKey.trim() : '',
-        })
+        if (!relay)
+          saveKeys({
+            boundTo: clean.endpoint,
+            modelKey: clean.useModel ? secret.modelKey.trim() : '',
+            searchKey: clean.search === 'tavily' ? secret.searchKey.trim() : '',
+          })
         toast('已更新设置')
         close()
       }
@@ -109,70 +128,73 @@ export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Pro
           <Cpu size={17} />
           对话模型
         </h3>
-        <div className="panel">
-          <Toggle
-            label="连接语言模型"
-            checked={form.useModel}
-            onChange={(useModel) => set({ useModel })}
-            hint="不连接也可使用记忆、网页检索和月簿"
-          />
-          {form.useModel && (
-            <>
-              <label className="form-line">
-                兼容接口地址
-                <input
-                  autoCapitalize="none"
-                  placeholder="https://你的服务/v1"
-                  autoComplete="off"
-                  inputMode="url"
-                  value={form.endpoint}
-                  onChange={(e) => {
-                    set({ endpoint: e.target.value })
-                    setSecret((s) => ({ ...s, modelKey: '' }))
-                  }}
+        <ComputerPanel relay={relay} open={openPair} disconnect={disconnect} update={updateMeter} />
+        {!relay && (
+          <div className="panel">
+            <Toggle
+              label="连接语言模型"
+              checked={form.useModel}
+              onChange={(useModel) => set({ useModel })}
+              hint="不连接也可使用记忆、网页检索和月簿"
+            />
+            {form.useModel && (
+              <>
+                <label className="form-line">
+                  兼容接口地址
+                  <input
+                    autoCapitalize="none"
+                    placeholder="https://你的服务/v1"
+                    autoComplete="off"
+                    inputMode="url"
+                    value={form.endpoint}
+                    onChange={(e) => {
+                      set({ endpoint: e.target.value })
+                      setSecret((s) => ({ ...s, modelKey: '' }))
+                    }}
+                  />
+                </label>
+                <label className="form-line">
+                  模型名
+                  <input
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    placeholder="填写服务提供的模型标识"
+                    value={form.model}
+                    onChange={(e) => set({ model: e.target.value })}
+                  />
+                </label>
+                <label className="form-line">
+                  API 密钥 · 仅本次会话
+                  <input
+                    type="password"
+                    name="session-model"
+                    autoComplete="new-password"
+                    placeholder="免密接口可留空"
+                    value={secret.modelKey}
+                    onChange={(e) => {
+                      setResult('')
+                      setSecret((s) => ({ ...s, modelKey: e.target.value }))
+                    }}
+                  />
+                </label>
+                <Toggle
+                  label="允许模型使用相关记忆"
+                  hint="仅非联网对话会发送检索到的记忆。关闭后仍可本机查阅。"
+                  checked={form.allowRecallToModel}
+                  onChange={(allowRecallToModel) => set({ allowRecallToModel })}
                 />
-              </label>
-              <label className="form-line">
-                模型名
-                <input
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  placeholder="填写服务提供的模型标识"
-                  value={form.model}
-                  onChange={(e) => set({ model: e.target.value })}
-                />
-              </label>
-              <label className="form-line">
-                API 密钥 · 仅本次会话
-                <input
-                  type="password"
-                  name="session-model"
-                  autoComplete="new-password"
-                  placeholder="免密接口可留空"
-                  value={secret.modelKey}
-                  onChange={(e) => {
-                    setResult('')
-                    setSecret((s) => ({ ...s, modelKey: e.target.value }))
-                  }}
-                />
-              </label>
-              <Toggle
-                label="允许模型使用相关记忆"
-                hint="仅非联网对话会发送检索到的记忆。关闭后仍可本机查阅。"
-                checked={form.allowRecallToModel}
-                onChange={(allowRecallToModel) => set({ allowRecallToModel })}
-              />
-              <p className="fine">
-                开启后，当前问题和最多 3
-                轮普通模型对话会发往你的服务。联网回答会附上网页摘录。请使用支持浏览器跨域的可信 HTTPS
-                接口。服务商可能计费。
-              </p>
-              <button className="soft-btn" disabled={testing} onClick={test}>
-                {testing ? '连接中…' : '发送一条测试消息'}
-              </button>
-            </>
-          )}
-        </div>
+                <p className="fine">
+                  开启后，当前问题和最多 3
+                  轮普通模型对话会发往你的服务。联网回答会附上网页摘录。请使用支持浏览器跨域的可信 HTTPS
+                  接口。服务商可能计费。
+                </p>
+                <button className="soft-btn" disabled={testing} onClick={test}>
+                  {testing ? '连接中…' : '发送一条测试消息'}
+                </button>
+              </>
+            )}
+          </div>
+        )}
         {result && (
           <p role="status" className="notice">
             {result}
@@ -189,60 +211,66 @@ export function Settings({ v, change, toast, keys, saveKeys, close, reset }: Pro
             checked={form.autoWeb}
             onChange={(autoWeb) => set({ autoWeb })}
           />
-          <label className="form-line">
-            网页索引
-            <select
-              value={form.search}
-              onChange={(e) => set({ search: e.target.value as typeof form.search })}
-            >
-              <option value="public">公开索引 · Mwmbl</option>
-              <option value="searxng">自建 SearXNG</option>
-              <option value="tavily">Tavily</option>
-            </select>
-          </label>
-          {form.search === 'searxng' && (
-            <label className="form-line">
-              索引根地址
-              <input
-                placeholder="https://你的搜索站点"
-                inputMode="url"
-                autoCapitalize="none"
-                autoComplete="off"
-                value={form.indexUrl}
-                onChange={(e) => set({ indexUrl: e.target.value })}
-              />
-            </label>
+          {relay ? (
+            <p className="fine">电脑会查询内置的公开来源。自选搜索服务和新闻订阅不会发送给电脑。</p>
+          ) : (
+            <>
+              <label className="form-line">
+                网页索引
+                <select
+                  value={form.search}
+                  onChange={(e) => set({ search: e.target.value as typeof form.search })}
+                >
+                  <option value="public">公开索引 · Mwmbl</option>
+                  <option value="searxng">自建 SearXNG</option>
+                  <option value="tavily">Tavily</option>
+                </select>
+              </label>
+              {form.search === 'searxng' && (
+                <label className="form-line">
+                  索引根地址
+                  <input
+                    placeholder="https://你的搜索站点"
+                    inputMode="url"
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    value={form.indexUrl}
+                    onChange={(e) => set({ indexUrl: e.target.value })}
+                  />
+                </label>
+              )}
+              {form.search === 'tavily' && (
+                <label className="form-line">
+                  Tavily 密钥 · 仅本次会话
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={secret.searchKey}
+                    onChange={(e) => setSecret((s) => ({ ...s, searchKey: e.target.value }))}
+                  />
+                </label>
+              )}
+              <details className="extra">
+                <summary>自选新闻订阅</summary>
+                <label className="form-line">
+                  RSS 或 Atom · 每行一个，最多 3 个
+                  <textarea
+                    value={feeds}
+                    onChange={(e) => setFeeds(e.target.value)}
+                    placeholder="https://example.org/feed.xml"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                  />
+                </label>
+                <small>仅在查新闻时读取允许跨域的公开 HTTPS 源。订阅站点不会收到你的搜索词。</small>
+              </details>
+              <p className="fine">
+                按主题还会并发查询中英文百科、维基新闻、中新网、NASA、Spaceflight News、Crossref 或
+                DataCite。深搜会拆分问题，最多 8
+                次请求。索引可用性取决于网络和跨域设置。付费源可能按请求收费。
+              </p>
+            </>
           )}
-          {form.search === 'tavily' && (
-            <label className="form-line">
-              Tavily 密钥 · 仅本次会话
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={secret.searchKey}
-                onChange={(e) => setSecret((s) => ({ ...s, searchKey: e.target.value }))}
-              />
-            </label>
-          )}
-          <details className="extra">
-            <summary>自选新闻订阅</summary>
-            <label className="form-line">
-              RSS 或 Atom · 每行一个，最多 3 个
-              <textarea
-                value={feeds}
-                onChange={(e) => setFeeds(e.target.value)}
-                placeholder="https://example.org/feed.xml"
-                autoCapitalize="none"
-                spellCheck={false}
-              />
-            </label>
-            <small>仅在查新闻时读取允许跨域的公开 HTTPS 源。订阅站点不会收到你的搜索词。</small>
-          </details>
-          <p className="fine">
-            按主题还会并发查询中英文百科、维基新闻、中新网、NASA、Spaceflight News、Crossref 或
-            DataCite。深搜会拆分问题，最多 8
-            次请求。索引可用性取决于网络和跨域设置。付费源可能按请求收费。
-          </p>
         </div>
         <h3 className="section-title">
           <LockKeyhole size={17} />

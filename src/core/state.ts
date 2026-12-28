@@ -26,6 +26,7 @@ export interface Evidence {
   kind: 'excerpt' | 'summary' | 'paper' | 'news'
 }
 export interface Trace {
+  paired?: boolean
   reusedFrom?: string
   queries: string[]
   channels: { name: string; count: number; ok: boolean }[]

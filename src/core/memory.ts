@@ -4,7 +4,10 @@ import { terms, similarity, fuse, bm25 } from './ranking'
 
 const confidential =
   /(?:密码|验证码|校验码|私钥|助记词|安全码|身份证号?|银行卡号?|信用卡号|令牌|密钥|口令|手机号|护照号|家庭住址|家庭地址|病历|诊断书|api[\s_-]*key|password|bearer\s+|access[_ -]?token|sk-[\w-]{6,}|(?:\d[ \-]?){11,}|[\w.+-]+@[\w.-]+\.[a-z]{2,})/iu
-export const blocked = (s: string) => confidential.test(s.normalize('NFKC'))
+export const blocked = (s: string) => {
+  const text = s.normalize('NFKC')
+  return confidential.test(text) || /#pair=|mew_[is]1_[\w-]{12,}/i.test(text)
+}
 const normalize = (s: string) =>
   s
     .normalize('NFKC')

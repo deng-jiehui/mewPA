@@ -30,3 +30,9 @@ coverage/
 *.local
 *.local.*
 playwright-report/
+.mewpa-run/
+.tmole.sh/
+pairing.png
+pairing.txt
+pairing.html
+stop-trial.cmd

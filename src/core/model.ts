@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { readJSON, trustedEndpoint, type Fetcher } from './http'
+import { readJSON, trustedEndpoint } from './http'
+import { relayCall, type RelayOptions } from './relay'
 import type { Settings, Evidence, Memory, Turn, Routine } from './state'
 import { checkCitations, formatEvidence } from './search'
 import { habits } from './routines'
@@ -19,10 +20,8 @@ const response = z.object({
     .min(1),
 })
 type Message = { role: 'system' | 'user' | 'assistant'; content: string }
-interface Wire {
-  fetcher?: Fetcher
+interface Wire extends RelayOptions {
   modelKey?: string
-  signal?: AbortSignal
   step?: (stage: string) => void
 }
 export function validateModel(settings: Settings) {
@@ -36,13 +35,15 @@ async function complete(settings: Settings, session: Wire, messages: Message[]) 
   if (session.modelKey?.trim()) headers.Authorization = 'Bearer ' + session.modelKey.trim()
   const payload = { model: settings.model.trim(), messages, max_tokens: 2304, stream: false }
   const data = response.parse(
-    await readJSON(
-      session.fetcher ?? fetch,
-      url,
-      { method: 'POST', headers, body: JSON.stringify(payload) },
-      session.signal,
-      55000,
-    ),
+    session.relay
+      ? await relayCall(session, 'chat/completions', payload)
+      : await readJSON(
+          session.fetcher ?? fetch,
+          url,
+          { method: 'POST', headers, body: JSON.stringify(payload) },
+          session.signal,
+          55000,
+        ),
   )
   const c = data.choices[0]
   if (
@@ -84,7 +85,12 @@ export async function askModel(
     ]
     for (const t of history
       .filter(
-        (t) => !t.localOnly && t.trace.method === 'model' && !t.trace.notes.length && !t.suggestion,
+        (t) =>
+          !t.localOnly &&
+          t.trace.method === 'model' &&
+          !t.trace.notes.length &&
+          !t.suggestion &&
+          (session.relay ? t.trace.paired && t.at >= session.relay.since : !t.trace.paired),
       )
       .slice(-3)) {
       messages.push(

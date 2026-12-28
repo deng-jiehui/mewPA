@@ -7,17 +7,27 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(key)
-      .then((cache) => cache.addAll(assets.map((url) => new Request(url, { cache: 'reload' })))),
+      .then((cache) => cache.addAll(assets.map((url) => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
   )
 })
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(keys.filter((k) => k.startsWith(prefix) && k !== key).map((k) => caches.delete(k))),
-      )
-      .then(() => self.clients.claim()),
+    (async () => {
+      const old = (await caches.keys()).filter((k) => k.startsWith(prefix) && k !== key)
+      await Promise.all(old.map((k) => caches.delete(k)))
+      await self.clients.claim()
+      if (!old.length) return
+      // 旧版首页不能识别配对链接。仅更新该页面，避免刷新其他标签中的草稿。
+      const tabs = await self.clients.matchAll({ type: 'window' })
+      for (const tab of tabs) {
+        if (!tab.url.startsWith(root + '#pair=')) continue
+        const hash = new URL(tab.url).hash
+        if (!/^#pair=[a-z0-9-]+\.(?:tunnelmole\.net|trycloudflare\.com)\.mew_i1_[\w-]{43}$/.test(hash))
+          continue
+        void tab.navigate(root + 'index.html' + hash).catch(() => {})
+      }
+    })(),
   )
 })
 self.addEventListener('fetch', (event) => {

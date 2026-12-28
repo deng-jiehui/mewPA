@@ -34,6 +34,8 @@ import { Empty, IconButton, Sheet, errorMessage, type Page, when } from './ui/ki
 import { ResponseView, SourceLink } from './ui/Turns'
 import { Memories, Growth } from './ui/Personal'
 import { Settings, type Keys } from './ui/Settings'
+import { PairSheet } from './ui/Pairing'
+import { consumePair, relayCall, type Invitation, type Meter, type RelaySession } from './core/relay'
 import './styles.css'
 
 const ledger = new LedgerEngine()
@@ -126,6 +128,10 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const [transient, setTransient] = useState<Turn[]>([])
   const [privateMode, setPrivate] = useState(false)
   const [credentials, setKeys] = useState<Keys>(newKeys)
+  const [relay, setRelay] = useState<RelaySession>()
+  const [pairing, setPairing] = useState<Invitation | true | undefined>(() =>
+    consumePair(new URL(location.href), (p) => history.replaceState(null, '', p)),
+  )
   // 其他窗口更换服务地址时，绝不能把旧会话密钥交给新服务。
   const keys = credentials.boundTo === v.settings.endpoint ? credentials : newKeys()
   const [draft, setDraft] = useState('')
@@ -209,12 +215,18 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       setPanel(undefined)
       setDraft('')
     }
+    const readLink = () => {
+      const offer = consumePair(new URL(location.href), (url) => history.replaceState(null, '', url))
+      if (offer) setPairing(offer)
+    }
+    window.addEventListener('hashchange', readLink)
     window.addEventListener('popstate', back)
     window.addEventListener('ledger-notifications', sync)
     document.addEventListener('visibilitychange', active)
     void sync()
     return () => {
       window.removeEventListener('popstate', back)
+      window.removeEventListener('hashchange', readLink)
       window.removeEventListener('ledger-notifications', sync)
       document.removeEventListener('visibilitychange', active)
     }
@@ -266,6 +278,21 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     else if (action === 'memory') navigate('memory')
   }
   const common = { v, change, toast }
+  function updateMeter(m: Meter) {
+    setRelay((active) => (active && active.token === relay?.token ? { ...active, ...m } : active))
+  }
+  function disconnect() {
+    if (!relay) return
+    const last = relay
+    setRelay(undefined)
+    controller.current?.abort()
+    setId(uid())
+    setTransient([])
+    setWebTurn(undefined)
+    void relayCall({ relay: last }, 'disconnect', {}).catch(() =>
+      toast('本机已断开。电脑暂时不可达，再次配对可撤销旧会话。'),
+    )
+  }
   async function send(raw: string, kind: Mode = mode, web = false) {
     const q = raw.trim()
     if (controller.current || !q) return
@@ -280,7 +307,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     try {
       const result = await runAgent(v, q, {
         mode: kind,
-        ...keys,
+        ...(relay ? { relay, onMeter: updateMeter } : keys),
         chat: target,
         temporary: privateMode,
         signal: request.signal,
@@ -340,6 +367,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       }
       await ledger.purge(account)
       const next = await db.reset()
+      disconnect()
       broadcaster.current?.postMessage(next.revision)
       setKeys(newKeys())
       setWebTurn(undefined)
@@ -426,8 +454,12 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           <div className="composer-wrap">
             {!openChat && !privateMode && (
               <button className="model-status" onClick={() => setPanel('settings')} disabled={busy}>
-                <i className={v.settings.useModel ? 'online' : ''} />
-                {v.settings.useModel ? '已选择 ' + v.settings.model : '本机模式 · 连接对话模型'}
+                <i className={relay || v.settings.useModel ? 'online' : ''} />
+                {relay
+                  ? '电脑 · ' + relay.model + ' · 剩余 ' + relay.chats + ' 次'
+                  : v.settings.useModel
+                    ? '已选择 ' + v.settings.model
+                    : '本机模式 · 连接对话模型'}
                 <ChevronRight size={13} />
               </button>
             )}
@@ -691,11 +723,29 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           </button>
         ))}
       </nav>
+      {pairing && (
+        <PairSheet
+          initial={pairing === true ? undefined : pairing}
+          close={() => setPairing(undefined)}
+          connected={(connection) => {
+            setRelay(connection)
+            setPairing(undefined)
+            setSearchText('')
+            setWebTurn(undefined)
+            newChat()
+            toast('电脑已配对，可以开始对话了')
+          }}
+        />
+      )}
       {panel === 'settings' && (
         <Settings
           {...common}
           keys={keys}
           saveKeys={setKeys}
+          relay={relay}
+          openPair={() => setPairing(true)}
+          disconnect={disconnect}
+          updateMeter={updateMeter}
           close={() => {
             setPanel(undefined)
             setWebTurn(undefined)

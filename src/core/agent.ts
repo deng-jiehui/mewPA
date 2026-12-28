@@ -4,16 +4,14 @@ import { choose, topicFor } from './routines'
 import { webSearch, avoidsWeb } from './search'
 import { askModel } from './model'
 import { bm25 } from './ranking'
-import type { Fetcher } from './http'
+import { readRelayReport, relayCall, relayMessage, type RelayOptions } from './relay'
 
-export interface Session {
+export interface Session extends RelayOptions {
   mode?: Mode
   temporary?: boolean
   now?: number
   chat?: string
-  fetcher?: Fetcher
   ledger: (text: string, date: Date) => Promise<string | null>
-  signal?: AbortSignal
   modelKey?: string
   searchKey?: string
   step?: (s: string) => void
@@ -106,7 +104,16 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
   const date = new Date(now)
   const mode = session.mode ?? 'auto'
   const temp = !!session.temporary
-  const setup = v.settings
+  // 配对只覆盖本轮所用服务，不改动原设置，也不向临时后端传送本机记忆。
+  const setup = session.relay
+    ? {
+        ...v.settings,
+        useModel: true,
+        allowRecallToModel: false,
+        model: session.relay.model,
+        endpoint: session.relay.endpoint,
+      }
+    : v.settings
   const turn: Turn = {
     id: uid(),
     at: now,
@@ -117,6 +124,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     trace: emptyTrace(now),
   }
   const trace = turn.trace
+  if (session.relay) trace.paired = true
   function finish(
     text: string,
     opts: { action?: Turn['action']; private?: boolean; write?: string } = {},
@@ -250,18 +258,31 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     }
   }
   if (web && !trace.reusedFrom) {
-    const result = await webSearch(question, setup, {
+    const lookup = {
       deep:
         mode === 'deep' ||
         rules.some((r) => r.rule === 'sources') ||
         /对比|比较|交叉核对/.test(question),
       official: rules.some((r) => r.rule === 'official') || /官网|官方/.test(question),
-      key: session.searchKey,
-      now,
-      step: session.step,
-      signal: session.signal,
-      fetcher: session.fetcher,
-    })
+    }
+    let result
+    if (session.relay) {
+      session.step?.('正在通过电脑检索公开资料')
+      try {
+        result = readRelayReport(await relayCall(session, 'search', { query: question, ...lookup }))
+      } catch (e) {
+        return finish(relayMessage(e), { action: 'settings', private: true })
+      }
+    } else {
+      result = await webSearch(question, setup, {
+        ...lookup,
+        key: session.searchKey,
+        now,
+        step: session.step,
+        signal: session.signal,
+        fetcher: session.fetcher,
+      })
+    }
     Object.assign(trace, {
       channels: result.channels,
       queries: result.queries,
@@ -297,6 +318,9 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       return finish(answer)
     } catch (error) {
       if (session.signal?.aborted) throw error
+      if (session.relay && !web)
+        return finish(relayMessage(error), { action: 'settings', private: true })
+      if (session.relay) trace.warnings.push(relayMessage(error))
       trace.warnings.push(
         web ? '模型回答未核实，仅展示检索摘录' : '模型连接或生成未完成，请检查服务设置',
       )

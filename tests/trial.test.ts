@@ -1,0 +1,48 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { issueInvite } from '../server/limits'
+import { readSettings, tunnelEnv, parsePublicOrigin, pairingCard } from '../server/trial'
+import { parsePair } from '../src/core/relay'
+
+const settings = {
+  MEWPA_API_KEY: 'only-the-service-may-see-this',
+  MEWPA_MODEL: 'test-1',
+  MEWPA_API_BASE: 'https://models.example/v1',
+  HOME: 'private-profile',
+  OTHER_KEY: 'unrelated',
+}
+test('隧道子进程使用隔离环境，不继承模型和系统凭据，公开试用固定一天上限', () => {
+  const opts = readSettings(settings, 100)
+  assert.equal(opts.expiresAt, 86400100)
+  assert.equal(opts.chats, 20)
+  assert.equal(opts.searches, 40)
+  assert.equal(opts.model, 'test-1')
+  assert.equal(opts.upstream, 'https://models.example/v1')
+  assert.ok(!opts.origins.some((s) => s === '*'))
+  const e = tunnelEnv(settings, 'private-work')
+  assert.equal(e.HOME, 'private-work')
+  assert.equal(e.TUNNELMOLE_TELEMETRY, '0')
+  assert.doesNotMatch(JSON.stringify(e), /private-profile|unrelated|only-the-service|MEWPA/)
+  assert.throws(() => readSettings({ ...settings, MEWPA_API_KEY: '' }, 100))
+  assert.throws(() => readSettings({ ...settings, MEWPA_API_BASE: 'http://test.site' }, 100))
+  assert.throws(() => readSettings({ ...settings, MEWPA_MODEL: 'x<script>' }, 100))
+})
+test('仅识别隧道客户端绑定本机已选端口的 HTTPS 输出', () => {
+  const address = 'https://sample-1.tunnelmole.net'
+  const msg = address + ' ⟶   http://localhost:37144'
+  assert.equal(parsePublicOrigin(msg, 37144), address)
+  assert.equal(parsePublicOrigin(msg, 3714), undefined)
+  assert.equal(parsePublicOrigin('POST /' + msg, 37144), undefined)
+  assert.equal(parsePublicOrigin(msg.replace('.net', '.net.evil.com'), 37144), undefined)
+  assert.equal(parsePublicOrigin(msg.replace('https:', 'http:'), 37144), undefined)
+})
+test('本机配对卡提供能识别的链接和图片，不含模型密钥或外部代码', async () => {
+  const opts = readSettings(settings, Date.now())
+  const invite = issueInvite()
+  const card = await pairingCard('https://demo-1.tunnelmole.net', { ...opts, invite })
+  assert.equal(parsePair(card.link)?.invite, invite)
+  assert.equal(card.png.subarray(1, 4).toString(), 'PNG')
+  assert.match(card.html, /data:image\/png;base64,/)
+  assert.match(card.html, /剩余|试用/)
+  assert.doesNotMatch(card.html, /private-profile|only-the-service|models\.example|<script|<iframe/i)
+})

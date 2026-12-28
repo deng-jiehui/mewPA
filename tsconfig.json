@@ -15,5 +15,5 @@
     "allowImportingTsExtensions": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src", "tests", "vite.config.ts", "scripts/*.ts"]
+  "include": ["src", "tests", "server", "vite.config.ts", "scripts/*.ts"]
 }

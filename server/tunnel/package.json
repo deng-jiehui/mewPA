@@ -1,0 +1,11 @@
+{
+  "name": "mewpa-phone-tunnel",
+  "private": true,
+  "dependencies": {
+    "tunnelmole": "2.4.4"
+  },
+  "overrides": {
+    "multer": "2.5.0",
+    "toml": "5.0.1"
+  }
+}
