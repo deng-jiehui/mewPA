@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { unzipSync } from 'fflate'
 
-const apk = process.env.MEWPA_APK || 'android/release/mewPA-1.1-debug.apk'
+const apk = process.env.MEWPA_APK || 'android/release/mewPA-1.2-debug.apk'
 const aapt = process.env.AAPT2
 test('已签名的 Android 安装包包含实际应用全部静态资源，仅申请预期权限', () => {
   assert.ok(existsSync(apk), '请先构建 APK')
@@ -30,8 +30,10 @@ test('已签名的 Android 安装包包含实际应用全部静态资源，仅�
   )
   assert.doesNotMatch(
     badge.stdout,
-    /uses-permission.*(?:READ_SMS|READ_CONTACTS|MANAGE_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_EXTERNAL_STORAGE|RECORD_AUDIO)/,
+    /uses-permission.*(?:READ_SMS|READ_CONTACTS|MANAGE_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_EXTERNAL_STORAGE|SEND_SMS|WRITE_CALENDAR|READ_CALENDAR|ACCESS_FINE_LOCATION|CALL_PHONE|READ_MEDIA_AUDIO)/,
   )
+  assert.match(badge.stdout, /uses-permission.*android\.permission\.RECORD_AUDIO/)
+  assert.doesNotMatch(badge.stdout, /uses-feature: name='android\.hardware\.microphone'/)
   const manifest = spawnSync(aapt, ['dump', 'xmltree', '--file', 'AndroidManifest.xml', apk], {
     encoding: 'utf8',
   })

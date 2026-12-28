@@ -38,6 +38,10 @@ if (available) {
         window.dispatchEvent(new Event('ledger-notifications'))
         return
       }
+      if (value.event === 'reading-finished') {
+        window.dispatchEvent(new Event('mew-reading-finished'))
+        return
+      }
       const task = waiting.get(value.id)
       if (!task) return
       waiting.delete(value.id)
@@ -76,7 +80,7 @@ async function call<T>(method: string, args: Record<string, unknown> = {}): Prom
         waiting.delete(id)
         reject(new Error('设备操作超时，请重试'))
       },
-      method === 'exportFile' || method === 'setEnabled' ? 180000 : 8000,
+      method === 'exportFile' || method === 'setEnabled' || method === 'dictate' ? 180000 : 8000,
     )
     waiting.set(id, { resolve: (v) => resolve(v as T), reject, timer })
     try {
@@ -108,4 +112,11 @@ export const nativeLedger = Object.freeze({
   clear: () => call<boolean>('clear'),
   exportFile: (filename: string, content: string, mime: string) =>
     call<boolean>('exportFile', { filename, content, mime }),
+})
+
+export const nativeDevice = Object.freeze({
+  available,
+  openDraft: (fields: Record<string, unknown>) => call<boolean>('openDraft', fields),
+  dictate: () => call<string>('dictate'),
+  read: (text: string) => call<boolean>('readText', { text }),
 })

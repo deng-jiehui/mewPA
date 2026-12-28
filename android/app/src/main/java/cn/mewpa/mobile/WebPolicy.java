@@ -9,7 +9,7 @@ final class WebPolicy {
     static final String ORIGIN = "https://" + HOST;
     static final String INDEX = ORIGIN + "/index.html";
     static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-            + "img-src 'self' data: blob:; connect-src 'self' https:; object-src 'none'; "
+            + "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https:; object-src 'none'; "
             + "base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'; "
             + "worker-src 'none'; manifest-src 'self'";
     private static final Pattern STATIC = Pattern.compile(
@@ -23,6 +23,19 @@ final class WebPolicy {
         return isPage(page) && (ORIGIN.equals(origin) || (ORIGIN + "/").equals(origin))
                 && resources != null && resources.length == 1
                 && "android.webkit.resource.VIDEO_CAPTURE".equals(resources[0]);
+    }
+
+    static boolean allowMicrophone(String page, String origin, String[] resources) {
+        return isPage(page) && (ORIGIN.equals(origin) || (ORIGIN + "/").equals(origin))
+                && resources != null && resources.length == 1
+                && "android.webkit.resource.AUDIO_CAPTURE".equals(resources[0]);
+    }
+
+    static boolean recipient(String kind, String value) {
+        if (value == null || value.length() > 254) return false;
+        if ("sms".equals(kind)) return value.isEmpty() || value.matches("\\+?\\d{3,20}");
+        if ("mail".equals(kind)) return value.isEmpty() || value.matches("[\\w.+-]+@[\\w.-]+\\.[a-zA-Z]{2,}");
+        return false;
     }
 
     static String asset(String url) {

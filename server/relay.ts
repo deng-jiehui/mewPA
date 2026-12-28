@@ -5,19 +5,31 @@ import { fresh } from '../src/core/state'
 import { NetworkError, readJSON, trustedEndpoint, type Fetcher } from '../src/core/http'
 import { isPrivateQuery } from '../src/core/agent'
 import { planQueries, webSearch } from '../src/core/search'
+import { visionPayload, visionSchema } from '../src/core/multimodal'
+import { decodePCM } from './voice/recognize'
 import { DeviceAccess, type Grant } from './access'
 
 export interface RelayOptions {
   model: string
   upstream: string
   apiKey: string
+  vision?: boolean
+  transcribe?: (samples: Float32Array, signal: AbortSignal) => Promise<string>
   accounts: Grant[]
   origins: string[]
   expiresAt: number
   fetcher?: Fetcher
   now?: () => number
 }
-const paths = new Set(['/v1/pair', '/v1/status', '/v1/disconnect', '/v1/chat/completions', '/v1/search'])
+const paths = new Set([
+  '/v1/pair',
+  '/v1/status',
+  '/v1/disconnect',
+  '/v1/chat/completions',
+  '/v1/search',
+  '/v1/vision',
+  '/v1/transcribe',
+])
 const publicSources = new Set([
   'api.mwmbl.org',
   'zh.wikipedia.org',
@@ -89,7 +101,12 @@ export function buildRelay(options: RelayOptions) {
   const url = base.endsWith('/chat/completions') ? base : base + '/chat/completions'
   const accounts = options.accounts.map((a) => new DeviceAccess(a))
   const send = options.fetcher ?? fetch
-  const connection = { model, expiresAt }
+  const connection = {
+    model,
+    expiresAt,
+    ...(options.vision ? { vision: true } : {}),
+    ...(options.transcribe ? { voice: true } : {}),
+  }
   const app = buildAPI(options, paths)
   const publicFetch: Fetcher = async (url, init) => {
     const u = new URL(String(url))
@@ -122,72 +139,104 @@ export function buildRelay(options: RelayOptions) {
     return { token: a.replace(req.headers.origin!), connection }
   })
   // 请求体收齐后再验证。传输过程中若用户换了设备，旧请求不再有效。
-  for (const path of ['/v1/status', '/v1/disconnect', '/v1/search', '/v1/chat/completions']) {
-    app.post(path, async (req, reply) => {
-      const account = authorize(req)
-      if (!account) return fail(reply, 401)
-      if (now() >= expiresAt) return fail(reply, 410)
-      if (path === '/v1/status' || path === '/v1/disconnect') {
-        if (!z.strictObject({}).safeParse(req.body).success) return fail(reply, 400)
-        if (path === '/v1/disconnect') account.revoke()
-        return { connection }
-      }
-      const search = path === '/v1/search'
-      const query = search ? searchSchema.safeParse(req.body).data : undefined
-      const chat = !search ? chatSchema.safeParse(req.body).data : undefined
-      if (
-        search
-          ? !query || isPrivateQuery(query.query) || !planQueries(query.query).length
-          : !chat || chat.model !== model
-      )
-        return fail(reply, 400)
-      const access = account.signal
-      if (!access) return fail(reply, 401)
-      const closed = new AbortController()
-      const cancel = () => closed.abort()
-      reply.raw.once('close', cancel)
-      const timeout = AbortSignal.timeout(
-        Math.max(1, Math.min(expiresAt - now(), search ? 22500 : 48000)),
-      )
-      const signal = AbortSignal.any([access, closed.signal, timeout])
-      try {
-        if (query) {
-          const report = await webSearch(query.query, fresh().settings, {
-            deep: query.deep,
-            official: query.official,
-            now: now(),
-            signal,
-            fetcher: publicFetch,
-          })
-          signal.throwIfAborted()
-          return { connection, report }
+  for (const path of [
+    '/v1/status',
+    '/v1/disconnect',
+    '/v1/search',
+    '/v1/vision',
+    '/v1/transcribe',
+    '/v1/chat/completions',
+  ]) {
+    app.post(
+      path,
+      { bodyLimit: path === '/v1/vision' || path === '/v1/transcribe' ? 2_600_000 : 65536 },
+      async (req, reply) => {
+        const account = authorize(req)
+        if (!account) return fail(reply, 401)
+        if (now() >= expiresAt) return fail(reply, 410)
+        if (path === '/v1/status' || path === '/v1/disconnect') {
+          if (!z.strictObject({}).safeParse(req.body).success) return fail(reply, 400)
+          if (path === '/v1/disconnect') account.revoke()
+          return { connection }
         }
-        // 不转发客户端请求头，不接受任意 URL，不跟随跳转。只回传可见的答案。
-        const data = await readJSON(
-          send,
-          url,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
-            body: JSON.stringify(chat),
-          },
-          signal,
-          49000,
+        const search = path === '/v1/search'
+        const image = path === '/v1/vision'
+        const audio = path === '/v1/transcribe'
+        let samples: Float32Array | undefined
+        const query = search ? searchSchema.safeParse(req.body).data : undefined
+        const pictures = image ? visionSchema.safeParse(req.body).data : undefined
+        const chat = path === '/v1/chat/completions' ? chatSchema.safeParse(req.body).data : undefined
+        if (audio) {
+          if (!options.transcribe) return fail(reply, 503)
+          const voice = z.strictObject({ pcm: z.string() }).safeParse(req.body)
+          if (!voice.success) return fail(reply, 400)
+          try {
+            samples = decodePCM(voice.data.pcm)
+          } catch {
+            return fail(reply, 400)
+          }
+        } else if (image) {
+          if (!options.vision) return fail(reply, 503)
+          if (!pictures) return fail(reply, 400)
+        } else if (search) {
+          if (!query || isPrivateQuery(query.query) || !planQueries(query.query).length)
+            return fail(reply, 400)
+        } else if (!chat || chat.model !== model) return fail(reply, 400)
+        const access = account.signal
+        if (!access) return fail(reply, 401)
+        const closed = new AbortController()
+        const cancel = () => closed.abort()
+        reply.raw.once('close', cancel)
+        const timeout = AbortSignal.timeout(
+          Math.max(1, Math.min(expiresAt - now(), search ? 22500 : 48000)),
         )
-        signal.throwIfAborted()
-        const text = output.parse(data).choices[0].message.content
-        if (text.includes(apiKey) || /<think>/i.test(text)) return fail(reply, 502)
-        return {
-          connection,
-          choices: [{ message: { content: text }, finish_reason: 'stop' }],
+        const signal = AbortSignal.any([access, closed.signal, timeout])
+        try {
+          if (samples && options.transcribe) {
+            const text = (await options.transcribe(samples, signal)).trim()
+            signal.throwIfAborted()
+            if (!text || text.length > 3000) return fail(reply, 422)
+            return { connection, text }
+          }
+          if (query) {
+            const report = await webSearch(query.query, fresh().settings, {
+              deep: query.deep,
+              official: query.official,
+              now: now(),
+              signal,
+              fetcher: publicFetch,
+            })
+            signal.throwIfAborted()
+            return { connection, report }
+          }
+          // 不转发客户端请求头，不接受任意 URL，不跟随跳转。只回传可见的答案。
+          const data = await readJSON(
+            send,
+            url,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
+              body: JSON.stringify(pictures ? visionPayload(model, pictures) : chat),
+            },
+            signal,
+            49000,
+          )
+          signal.throwIfAborted()
+          const text = output.parse(data).choices[0].message.content
+          if (text.includes(apiKey) || /<think>/i.test(text)) return fail(reply, 502)
+          if (pictures) return { connection, text }
+          return {
+            connection,
+            choices: [{ message: { content: text }, finish_reason: 'stop' }],
+          }
+        } catch (error) {
+          if (error instanceof NetworkError && error.status === 429) return fail(reply, 429)
+          return fail(reply, access.aborted ? 401 : timeout.aborted ? 504 : 502)
+        } finally {
+          reply.raw.removeListener('close', cancel)
         }
-      } catch (error) {
-        if (error instanceof NetworkError && error.status === 429) return fail(reply, 429)
-        return fail(reply, access.aborted ? 401 : timeout.aborted ? 504 : 502)
-      } finally {
-        reply.raw.removeListener('close', cancel)
-      }
-    })
+      },
+    )
   }
   app.addHook('onClose', async () => {
     for (const account of accounts) account.revoke()

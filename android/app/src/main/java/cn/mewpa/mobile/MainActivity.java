@@ -7,6 +7,10 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.speech.RecognizerIntent;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -40,9 +44,12 @@ import java.util.Map;
 public final class MainActivity extends Activity {
     private static final String ORIGIN = WebPolicy.ORIGIN;
     private static final String INDEX = WebPolicy.INDEX;
-    private static final int IMPORT = 101, EXPORT = 102, CAMERA = 103;
-    private PermissionRequest pendingCamera;
-    private boolean cameraDialog;
+    private static final int IMPORT = 101, EXPORT = 102, MEDIA = 103, DICTATE = 104;
+    private String dictationId;
+    private TextToSpeech speaker;
+    private int speechVersion;
+    private PermissionRequest pendingMedia;
+    private boolean permissionDialog;
     private static volatile WeakReference<MainActivity> active = new WeakReference<>(null);
     private WebView browser;
     private WebMessagePort channel;
@@ -86,7 +93,7 @@ public final class MainActivity extends Activity {
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.1");
+        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.2");
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
         WebView.setWebContentsDebuggingEnabled(false);
         browser.setWebViewClient(new WebViewClient() {
@@ -125,34 +132,35 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                releaseCameraRequest();
+                releaseMediaRequest();
                 disconnect();
             }
         });
         browser.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(PermissionRequest request) {
-                if (cameraDialog || !canUseCamera(request)) {
+                String permission = permissionFor(request);
+                if (permissionDialog || permission == null) {
                     request.deny();
                     return;
                 }
-                if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    grantVideo(request);
+                if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+                    grantResource(request, permission);
                     return;
                 }
-                pendingCamera = request;
-                cameraDialog = true;
+                pendingMedia = request;
+                permissionDialog = true;
                 try {
-                    requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA);
+                    requestPermissions(new String[]{permission}, MEDIA);
                 } catch (RuntimeException unavailable) {
-                    cameraDialog = false;
-                    releaseCameraRequest();
+                    permissionDialog = false;
+                    releaseMediaRequest();
                 }
             }
 
             @Override
             public void onPermissionRequestCanceled(PermissionRequest request) {
-                if (pendingCamera == request) pendingCamera = null;
+                if (pendingMedia == request) pendingMedia = null;
             }
 
             @Override
@@ -161,9 +169,11 @@ public final class MainActivity extends Activity {
                 choose = result;
                 String[] accepts = params.getAcceptTypes();
                 boolean images = accepts != null && accepts.length == 1 && "image/*".equals(accepts[0]);
+                boolean audio = accepts != null && accepts.length == 1 && "audio/*".equals(accepts[0]);
                 Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType(images ? "image/*" : "*/*")
+                        .setType(images ? "image/*" : audio ? "audio/*" : "*/*")
+                        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, images && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE)
                         .putExtra(Intent.EXTRA_LOCAL_ONLY, true);
                 try {
                     startActivityForResult(pick, IMPORT);
@@ -214,33 +224,38 @@ public final class MainActivity extends Activity {
         channel = null;
     }
 
-    private boolean canUseCamera(PermissionRequest request) {
-        return !isFinishing() && !isDestroyed() && request.getOrigin() != null
-                && WebPolicy.allowCamera(browser.getUrl(), request.getOrigin().toString(), request.getResources());
+    private String permissionFor(PermissionRequest request) {
+        if (isFinishing() || isDestroyed() || request.getOrigin() == null) return null;
+        String origin = request.getOrigin().toString();
+        if (WebPolicy.allowCamera(browser.getUrl(), origin, request.getResources())) return Manifest.permission.CAMERA;
+        if (WebPolicy.allowMicrophone(browser.getUrl(), origin, request.getResources())) return Manifest.permission.RECORD_AUDIO;
+        return null;
     }
 
-    private static void grantVideo(PermissionRequest request) {
-        request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+    private static void grantResource(PermissionRequest request, String permission) {
+        String resource = Manifest.permission.CAMERA.equals(permission)
+                ? PermissionRequest.RESOURCE_VIDEO_CAPTURE : PermissionRequest.RESOURCE_AUDIO_CAPTURE;
+        request.grant(new String[]{resource});
     }
 
-    private void releaseCameraRequest() {
-        PermissionRequest request = pendingCamera;
-        pendingCamera = null;
+    private void releaseMediaRequest() {
+        PermissionRequest request = pendingMedia;
+        pendingMedia = null;
         if (request != null) request.deny();
     }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
-        if (code != CAMERA) return;
-        cameraDialog = false;
-        PermissionRequest request = pendingCamera;
-        pendingCamera = null;
+        if (code != MEDIA) return;
+        permissionDialog = false;
+        PermissionRequest request = pendingMedia;
+        pendingMedia = null;
         if (request == null) return;
-        if (permissions.length == 1 && Manifest.permission.CAMERA.equals(permissions[0])
-                && results.length == 1 && results[0] == PackageManager.PERMISSION_GRANTED
-                && canUseCamera(request)) {
-            grantVideo(request);
+        String permission = permissionFor(request);
+        if (permission != null && permissions.length == 1 && permission.equals(permissions[0])
+                && results.length == 1 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            grantResource(request, permission);
         } else {
             request.deny();
         }
@@ -272,6 +287,17 @@ public final class MainActivity extends Activity {
                 if (browser.hasWindowFocus() && WebPolicy.isPage(browser.getUrl())) {
                     browser.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 }
+            } else if (method.equals("openDraft")) {
+                try {
+                    startActivity(DeviceApps.draft(args));
+                    reply(id, true, null);
+                } catch (Exception unavailable) {
+                    reply(id, null, "请检查内容或安装可处理此草稿的应用");
+                }
+            } else if (method.equals("dictate")) {
+                dictate(id);
+            } else if (method.equals("readText")) {
+                speak(id, args.optString("text"));
             } else if (method.equals("openSettings")) {
                 boolean opened = openSettings();
                 reply(id, opened, opened ? null : "请在系统设置中打开“通知使用权”");
@@ -333,11 +359,80 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void dictate(String id) {
+        if (dictationId != null) {
+            reply(id, null, "请先结束上一次听写");
+            return;
+        }
+        try {
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            dictationId = id;
+            startActivityForResult(intent, DICTATE);
+        } catch (RuntimeException exception) {
+            dictationId = null;
+            reply(id, null, "设备没有系统听写服务，请使用键盘语音或配对电脑。");
+        }
+    }
+
+    private void stopReading() {
+        if (speaker != null) {
+            speaker.stop();
+            speaker.shutdown();
+            speaker = null;
+        }
+    }
+
+    private void speak(String id, String text) {
+        stopReading();
+        final int version = ++speechVersion;
+        if (text.isEmpty()) {
+            reply(id, true, null);
+            return;
+        }
+        if (text.length() > TextToSpeech.getMaxSpeechInputLength()) {
+            reply(id, null, "内容太长，请分段朗读");
+            return;
+        }
+        speaker = new TextToSpeech(this, status -> runOnUiThread(() -> {
+            if (version != speechVersion || speaker == null || isDestroyed()) return;
+            if (status == TextToSpeech.SUCCESS && speaker.getVoices() != null) {
+                for (Voice voice : speaker.getVoices()) {
+                    if (!voice.isNetworkConnectionRequired() && "zh".equals(voice.getLocale().getLanguage())
+                            && speaker.setVoice(voice) == TextToSpeech.SUCCESS) {
+                        speaker.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                            @Override public void onStart(String key) {}
+                            @Override public void onDone(String key) { completed(); }
+                            @Override public void onError(String key) { completed(); }
+                            private void completed() {
+                                runOnUiThread(() -> {
+                                    if (version == speechVersion && !isDestroyed()) {
+                                        send("{\"event\":\"reading-finished\"}");
+                                        stopReading();
+                                    }
+                                });
+                            }
+                        });
+                        if (speaker.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS) {
+                            reply(id, true, null);
+                            return;
+                        }
+                    }
+                }
+            }
+            stopReading();
+            reply(id, null, "请在系统设置中安装中文离线语音");
+        }));
+    }
+
     private void beginExport(String id, JSONObject args) throws Exception {
         String type = args.getString("mime");
         String name = args.getString("filename");
-        if (exportId != null || !(type.equals("application/json") || type.equals("text/csv"))
-                || !name.matches("[\\p{L}\\p{N}_ .-]{1,124}\\.(?:csv|json)")) {
+        if (exportId != null || !(type.equals("application/json") || type.equals("text/csv") || type.equals("text/calendar"))
+                || !name.matches("[\\p{L}\\p{N}_ .-]{1,124}\\.(?:csv|json|ics)")) {
             reply(id, null, "请先完成上次导出");
             return;
         }
@@ -357,12 +452,31 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == DICTATE && dictationId != null) {
+            String id = dictationId;
+            dictationId = null;
+            java.util.ArrayList<String> words = result == RESULT_OK && data != null
+                    ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
+            if (words == null || words.isEmpty()) reply(id, null, "未收到听写内容");
+            else reply(id, words.get(0), null);
+            return;
+        }
         Uri uri = (result == RESULT_OK && data != null) ? data.getData() : null;
         if (uri != null && !"content".equals(uri.getScheme())) uri = null;
         if (code == IMPORT && choose != null) {
             ValueCallback<Uri[]> callback = choose;
             choose = null;
-            callback.onReceiveValue(uri == null ? null : new Uri[]{uri});
+            if (result == RESULT_OK && data != null && data.getClipData() != null) {
+                android.content.ClipData clip = data.getClipData();
+                java.util.ArrayList<Uri> files = new java.util.ArrayList<>();
+                for (int i=0; i<Math.min(clip.getItemCount(), 4); ++i) {
+                    Uri item = clip.getItemAt(i).getUri();
+                    if (item != null && "content".equals(item.getScheme())) files.add(item);
+                }
+                callback.onReceiveValue(files.toArray(new Uri[0]));
+            } else {
+                callback.onReceiveValue(uri == null ? null : new Uri[]{uri});
+            }
         } else if (code == EXPORT && exportId != null) {
             String id = exportId;
             byte[] payload = exportPayload;
@@ -410,20 +524,22 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         if (active.get() == this) active.clear();
-        if (!cameraDialog && WebPolicy.isPage(browser.getUrl())) {
+        if (!permissionDialog && WebPolicy.isPage(browser.getUrl())) {
             browser.evaluateJavascript("window.dispatchEvent(new Event('mew-pause'))", null);
         }
+        stopReading();
         browser.onPause();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
-        releaseCameraRequest();
+        releaseMediaRequest();
         if (choose != null) choose.onReceiveValue(null);
         choose = null;
         exportPayload = null;
         disconnect();
+        stopReading();
         browser.destroy();
         super.onDestroy();
     }

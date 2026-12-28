@@ -9,6 +9,8 @@ const codePattern = /^mew_i1_[a-zA-Z0-9_-]{43}$/
 const tokenPattern = /^mew_s1_[a-zA-Z0-9_-]{43}$/
 export type Invitation = { endpoint: string; invite: string }
 const connection = z.object({
+  voice: z.boolean().optional(),
+  vision: z.boolean().optional(),
   expiresAt: z.number().int().positive().max(8640000000000000),
   model: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/),
 })
@@ -79,12 +81,12 @@ export async function pairPhone(
     .parse(data)
   return { ...info, token, endpoint, since: Date.now(), transport }
 }
-type Action = 'status' | 'disconnect' | 'search' | 'chat/completions'
+type Action = 'transcribe' | 'vision' | 'status' | 'disconnect' | 'search' | 'chat/completions'
 export async function relayCall(session: RelayOptions, action: Action, body: unknown) {
   const r = session.relay
   if (!r || !tokenPattern.test(r.token)) throw new NetworkError(401, '请重新配对')
   checkBase(r.endpoint)
-  if (!['status', 'disconnect', 'search', 'chat/completions'].includes(action))
+  if (!['status', 'disconnect', 'search', 'chat/completions', 'transcribe', 'vision'].includes(action))
     throw Error('服务操作无效')
   const data = await readJSON(
     r.transport,
@@ -95,7 +97,11 @@ export async function relayCall(session: RelayOptions, action: Action, body: unk
       body: JSON.stringify(body),
     },
     session.signal,
-    action === 'chat/completions' ? 55000 : action === 'search' ? 26500 : 9000,
+    ['chat/completions', 'transcribe', 'vision'].includes(action)
+      ? 55000
+      : action === 'search'
+        ? 26500
+        : 9000,
   )
   const { connection: info } = z.object({ connection }).parse(data)
   if (info.model !== r.model || info.expiresAt !== r.expiresAt) throw Error('会话已更换')
@@ -106,6 +112,8 @@ export function relayMessage(e: unknown) {
     if (e.status === 401) return '配对凭证无效或已在其他页面连接，请重新扫码配对。'
     if (e.status === 410) return '本次试用已到期，请在电脑上重新启动服务。'
     if (e.status === 429) return '上游服务暂时拒绝了请求（HTTP 429），请稍后再试。'
+    if (e.status === 422) return '没有识别到清晰的语音，请靠近麦克风再试。'
+    if (e.status === 503) return '电脑服务未启用此功能，请更新后重新配对。'
     if (e.status === 403) return '此页面未获授权，请使用电脑上的配对二维码。'
     if (e.status === 400 || e.status === 413) return '问题不符合服务要求，请缩短内容并去除私人信息。'
     if (e.status === 502 || e.status === 504) return '电脑或上游服务暂时无响应，请稍后再试。'

@@ -30,7 +30,9 @@ export async function openFrame(
   data: unknown,
   expectedId?: string,
 ) {
-  const { frame } = z.strictObject({ frame: z.string().max(170000) }).parse(data)
+  const { frame } = z
+    .strictObject({ frame: z.string().max(from === 'phone' ? 3550000 : 170000) })
+    .parse(data)
   const { payload } = await jwtDecrypt(frame, key, {
     keyManagementAlgorithms: ['dir'],
     contentEncryptionAlgorithms: ['A256GCM'],

@@ -37,6 +37,8 @@ export interface Trace {
   method: 'device' | 'extract' | 'model' | 'grounded' | 'empty' | 'unavailable' | 'protected'
 }
 export interface Turn {
+  pictures?: string[]
+  task?: import('../actions/device').DeviceAction | import('../actions/ledger').LedgerPlan
   id: string
   at: number
   question: string

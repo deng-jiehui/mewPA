@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { issueInvite } from './access'
+import { offlineVoice } from './voice/recognize'
 import { buildPhone } from './phone'
 import { pairingCard, parsePublicOrigin, readSettings, tunnelEnv } from './trial'
 
@@ -25,7 +26,9 @@ async function main() {
   const work = join(folder, 'client')
   await mkdir(work, { mode: 0o700 })
   const invite = issueInvite()
-  const app = buildPhone({ ...settings, invite })
+  const transcribe = offlineVoice()
+  const app = buildPhone({ ...settings, invite, vision: true, transcribe })
+  console.log('图片已启用 · 本机语音转写' + (transcribe ? '已启用' : '未安装'))
   const location = await app.listen({ port: 0, host: '127.0.0.1' })
   const port = Number(new URL(location).port)
   const save = (file: string, data: string | Buffer) =>

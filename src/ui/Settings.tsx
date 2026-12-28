@@ -304,7 +304,7 @@ export function Settings({
         <div className="panel guide">
           <h3>
             <ShieldCheck size={17} />
-            mewPA · 1.1 预览版
+            mewPA · 1.2 预览版
           </h3>
           <p>
             {nativeLedger.available
@@ -318,7 +318,8 @@ export function Settings({
               <ChevronDown size={15} />
             </summary>
             <p>
-              模型不能直接读写账本或变更系统设置。账户密钥不会写入资料库，刷新后需重填。搜索摘录来自外部网页，关键事实请打开原文核对。应用不会代发消息、付款或操作账户。
+              月簿修改需要手动确认。所选图片会交给模型，已有账目不会随图发送。账户密钥不会写入资料库，刷新后需重填。搜索摘录来自外部网页，关键事实请打开原文核对。对话可生成账目草稿，确认后才保存。日程与消息在系统应用完成，mewPA
+              不会自动发送或付款。
             </p>
           </details>
         </div>

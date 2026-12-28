@@ -1,4 +1,5 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useState, lazy, Suspense, type ReactNode } from 'react'
+const ReadAloud = lazy(() => import('./Voice').then((x) => ({ default: x.ReadAloud })))
 import {
   ArrowUpRight,
   BookmarkPlus,
@@ -87,13 +88,14 @@ function CitedAnswer({ turn }: { turn: Turn }) {
   )
 }
 export interface TurnProps extends Screen {
+  children?: ReactNode
   turn: Turn
   go: (action: NonNullable<Turn['action']>, text: string) => void
   retry?: () => void
   saved: boolean
   web?: boolean
 }
-export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web }: TurnProps) {
+export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web, children }: TurnProps) {
   const [sheet, setSheet] = useState<'habit' | 'trace' | 'sources'>()
   const notes = v.memories.filter((n) => t.trace.notes.includes(n.id))
   const applied = v.routines.filter((r) => t.trace.applied.includes(r.id))
@@ -166,6 +168,7 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web 
         </div>
       )}
       <CitedAnswer turn={t} />
+      {children}
       {t.evidence.some((s) => s.engine.includes('Open-Meteo')) && (
         <p className="fine weather-credit">
           天气数据来自{' '}
@@ -232,6 +235,11 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web 
         >
           <Copy />
         </button>
+        {(!t.localOnly || !!t.pictures) && !t.task && (
+          <Suspense fallback={null}>
+            <ReadAloud text={t.answer} toast={toast} />
+          </Suspense>
+        )}
         {canLearn && (
           <>
             <button aria-label="有帮助" onClick={() => feedback('ok')}>

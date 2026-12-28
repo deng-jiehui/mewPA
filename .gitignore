@@ -36,3 +36,9 @@ pairing.png
 pairing.txt
 pairing.html
 stop-trial.cmd
+
+*.onnx
+*.onnx.part
+*.wav
+*.m4a
+*.webm

@@ -197,6 +197,13 @@ export function ComputerPanel({
         <div>
           <b>{expired ? '试用已到期' : '已配对电脑'}</b>
           <small>{relay.model}</small>
+          {!expired && (
+            <small>
+              {['文字对话', relay.vision && '图片', relay.voice && '本机转写']
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
+          )}
         </div>
         <button
           className="icon-btn"

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react'
 import {
   ArrowUp,
   Cat,
@@ -15,6 +15,7 @@ import {
   History,
   LockKeyhole,
   MessageCircle,
+  Mic,
   Plus,
   ScanSearch,
   Search,
@@ -30,7 +31,9 @@ import { type DeviceVault } from './core/vault'
 import { runAgent, commitResult, stateLabel } from './core/agent'
 import { LedgerEngine, isLedgerAction } from './ledger/engine'
 import { nativeLedger } from './ledger/android-bridge'
-import { LedgerPage } from './ledger/LedgerPage'
+const LedgerPage = lazy(() =>
+  import('./ledger/LedgerPage').then((module) => ({ default: module.LedgerPage })),
+)
 import { Empty, IconButton, Sheet, errorMessage, type Page, when } from './ui/kit'
 import { ResponseView, SourceLink } from './ui/Turns'
 import { Memories, Growth } from './ui/Personal'
@@ -39,7 +42,15 @@ import { PairSheet } from './ui/Pairing'
 import { Welcome } from './ui/Welcome'
 import { tapDown, tapClick } from './ui/touch'
 import { consumePair, relayCall, type Invitation, type RelaySession } from './core/relay'
+import type { LedgerState } from './ledger/ledger'
+import type { DeviceAction } from './actions/device'
+import { DeviceEditor, DraftCard } from './ui/DeviceEditor'
+import { LedgerCard } from './ui/LedgerCard'
 import './styles.css'
+import './ui/Actions.css'
+const Toolkit = lazy(() => import('./ui/Toolkit').then((m) => ({ default: m.Toolkit })))
+const Photo = lazy(() => import('./ui/Toolkit').then((m) => ({ default: m.Photo })))
+const Voice = lazy(() => import('./ui/Voice').then((m) => ({ default: m.Voice })))
 
 const ledger = new LedgerEngine()
 const account = 'device'
@@ -91,6 +102,39 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const keys = credentials.boundTo === v.settings.endpoint ? credentials : newKeys()
   const [draft, setDraft] = useState('')
   const [input, setInput] = useState('')
+  const [tool, setTool] = useState<'menu' | 'photo' | 'voice'>()
+  const [external, setExternal] = useState<DeviceAction>()
+  const [audioFile, setAudioFile] = useState<File>()
+  const [pictures, setPictures] = useState<string[]>([])
+  const [receipt, setReceipt] = useState(false)
+  const [zoom, setZoom] = useState<string>()
+  const resetMedia = () => {
+    setPictures([])
+    setReceipt(false)
+    setZoom(undefined)
+    setAudioFile(undefined)
+    setTool(undefined)
+    setExternal(undefined)
+  }
+  function addPictures(items: string[], bill = false) {
+    setTool(undefined)
+    if (items.length + pictures.length > 3 || receipt || (bill && pictures.length)) {
+      toast('请先清除已选图片。')
+      return
+    }
+    setPictures([...pictures, ...items])
+    setReceipt(bill)
+    if (bill && !input.trim()) setInput('识别小票并核对账目')
+    if (mode === 'web' || mode === 'deep') setMode('auto')
+  }
+  function finishCard(id: string, answer: string, lastId?: string) {
+    if (lastId !== undefined) lastLedgerId.current = lastId || undefined
+    setTransient((old) =>
+      old.map((t) =>
+        t.id === id ? { ...t, answer, task: undefined, action: undefined, pictures: undefined } : t,
+      ),
+    )
+  }
   const [searchText, setSearchText] = useState('')
   const [webTurn, setWebTurn] = useState<Turn>()
   const [searchType, setSearchType] = useState('综合')
@@ -98,6 +142,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState<{ q: string; stage: string; web: boolean }>()
   const [removing, setRemoving] = useState<string>()
+  const lastLedgerId = useRef<string | undefined>(undefined)
   const controller = useRef<AbortController | null>(null)
   const broadcaster = useRef<BroadcastChannel | null>(null)
   const toastTimer = useRef<number>(0)
@@ -214,9 +259,11 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   }
   function newChat(temporary = false, id: string = uid()) {
     controller.current?.abort()
+    lastLedgerId.current = undefined
     setId(id)
     setTransient([])
     setPrivate(temporary)
+    resetMedia()
     setInput('')
     setMode('auto')
     navigate('chat')
@@ -236,6 +283,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   function disconnect() {
     if (!relay) return
     const last = relay
+    resetMedia()
     setRelay(undefined)
     controller.current?.abort()
     setId(uid())
@@ -245,9 +293,20 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       toast('本机已断开。电脑暂时不可达，再次配对可撤销旧会话。'),
     )
   }
-  async function send(raw: string, kind: Mode = mode, web = false) {
-    const q = raw.trim()
+  async function send(raw: string, kind: Mode = mode, web = false, attachments = false) {
+    const selected = attachments && !web ? pictures : []
+    const hasPictures = selected.length > 0
+    const q =
+      raw.trim() || (hasPictures ? (receipt ? '识别小票并核对账目' : '请描述图片中的主要内容。') : '')
     if (controller.current || !q) return
+    if (hasPictures && kind === 'local') {
+      toast('已选择仅本机，图片没有发送。')
+      return
+    }
+    if (hasPictures && !(relay?.vision || (!relay && v.settings.useModel))) {
+      toast('请配对支持图片的电脑，或在设置里连接识图模型。')
+      return
+    }
     const request = new AbortController()
     controller.current = request
     const target = web ? uid() : currentId
@@ -264,6 +323,10 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         temporary: privateMode,
         signal: request.signal,
         step: stage,
+        pictures: hasPictures ? selected : undefined,
+        receipt: hasPictures && receipt,
+        lastLedgerId: lastLedgerId.current,
+        ledgerState: async () => (await invoke('read', {})) as LedgerState,
         ledger: (text, date) => ledger.answer(account, text, date),
       })
       if (request.signal.aborted) return
@@ -277,8 +340,19 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           return
         }
       }
+      if (hasPictures && result.turn.pictures) {
+        setPictures([])
+        setReceipt(false)
+      }
+      if (hasPictures && !result.turn.pictures) setInput(q)
       if (web) setWebTurn(result.turn)
-      else if (result.volatile) setTransient((old) => [...old, result.turn].slice(-40))
+      else if (result.volatile)
+        setTransient((old) => {
+          const next = [...old, result.turn].slice(-40)
+          // 限制已展示图片的解码内存，既不持久化，也不在下次提问时隐式上传。
+          const keep = new Set(next.filter((t) => t.pictures?.length).slice(-3))
+          return next.map((t) => (t.pictures && !keep.has(t) ? { ...t, pictures: undefined } : t))
+        })
     } catch (e) {
       if (!request.signal.aborted) {
         toast(errorMessage(e))
@@ -403,6 +477,15 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
               <>
                 {turns.map((t, i) => (
                   <article className="turn" key={t.id}>
+                    {t.pictures && (
+                      <div className="picture-set sent">
+                        {t.pictures.map((uri, i) => (
+                          <button key={i} onClick={() => setZoom(uri)}>
+                            <img src={uri} alt={'本轮图片 ' + (i + 1)} />
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <div className="question">{t.question}</div>
                     <ResponseView
                       {...common}
@@ -422,7 +505,23 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                               )
                           : undefined
                       }
-                    />
+                    >
+                      {t.task?.kind === 'ledger' ? (
+                        <LedgerCard
+                          plan={t.task}
+                          invoke={invoke}
+                          toast={toast}
+                          complete={(text, lastId) => finishCard(t.id, text, lastId)}
+                        />
+                      ) : t.task ? (
+                        <DraftCard
+                          draft={t.task}
+                          edit={() => {
+                            if (t.task && t.task.kind !== 'ledger') setExternal(t.task)
+                          }}
+                        />
+                      ) : null}
+                    </ResponseView>
                   </article>
                 ))}
                 {pending && !pending.web && (
@@ -446,6 +545,53 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
               <p className="private-hint">不保存对话，不读写记忆。联网和模型设置仍然生效。</p>
             )}
             <div className="composer">
+              {pictures.length > 0 && (
+                <>
+                  <div className="picture-set">
+                    {pictures.map((uri, i) => (
+                      <div key={i}>
+                        <button onClick={() => setZoom(uri)}>
+                          <img src={uri} alt={'待发送图片 ' + (i + 1)} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={'移除图片 ' + (i + 1)}
+                          disabled={busy}
+                          onClick={() => {
+                            setPictures((old) => old.filter((_, index) => i !== index))
+                            if (receipt) {
+                              setReceipt(false)
+                              if (input === '识别小票并核对账目') setInput('')
+                            }
+                          }}
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  {pictures.length === 1 && (
+                    <button
+                      type="button"
+                      className="receipt-mode"
+                      disabled={busy}
+                      aria-pressed={receipt}
+                      onClick={() => {
+                        if (receipt && input === '识别小票并核对账目') setInput('')
+                        else if (!receipt && !input.trim()) setInput('识别小票并核对账目')
+                        setReceipt(!receipt)
+                      }}
+                    >
+                      {receipt ? <Check size={14} /> : <Plus size={14} />}小票记账
+                    </button>
+                  )}
+                  <p className="picture-hint">
+                    {receipt
+                      ? '这张图会发给模型提取账目。请先遮住账号，核对后再记账。'
+                      : '将图片和本次问题发给模型，不联网搜索，不存入历史。'}
+                  </p>
+                </>
+              )}
               <textarea
                 ref={inputRef}
                 aria-label="消息"
@@ -470,11 +616,20 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                     !window.matchMedia('(pointer: coarse)').matches
                   ) {
                     e.preventDefault()
-                    void send(input)
+                    void send(input, mode, false, true)
                   }
                 }}
               />
               <div className="compose-actions">
+                <button
+                  type="button"
+                  className="composer-tool"
+                  aria-label="添加与操作"
+                  disabled={busy}
+                  onClick={() => setTool('menu')}
+                >
+                  <Plus size={22} />
+                </button>
                 <button className="mode" onClick={() => setPanel('mode')}>
                   <ModeIcon size={16} />
                   {modes[mode][0]}
@@ -497,10 +652,24 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                   {privateMode ? '已临时' : '临时'}
                 </button>
                 <button
+                  className="composer-tool speak"
+                  type="button"
+                  disabled={busy || mode === 'local'}
+                  aria-label="语音输入"
+                  onClick={() => {
+                    window.dispatchEvent(new Event('mew-stop-reading'))
+                    setTool('voice')
+                  }}
+                >
+                  <Mic size={20} />
+                </button>
+                <button
                   className="send"
                   aria-label={busy ? '取消请求' : '发送'}
-                  disabled={!busy && !input.trim()}
-                  onClick={() => (busy ? controller.current?.abort() : void send(input))}
+                  disabled={!busy && !input.trim() && !pictures.length}
+                  onClick={() =>
+                    busy ? controller.current?.abort() : void send(input, mode, false, true)
+                  }
                 >
                   {busy ? (
                     <Square size={17} fill="currentColor" />
@@ -705,7 +874,17 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       )}
       {page === 'memory' && <Memories {...common} />}
       {page === 'growth' && <Growth {...common} />}
-      {page === 'ledger' && <LedgerPage invoke={invoke} initialText={draft} />}
+      {page === 'ledger' && (
+        <Suspense
+          fallback={
+            <div className="page body-pad" role="status">
+              正在打开月簿…
+            </div>
+          }
+        >
+          <LedgerPage invoke={invoke} initialText={draft} />
+        </Suspense>
+      )}
       <nav aria-label="主要功能">
         <i
           aria-hidden="true"
@@ -724,6 +903,74 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           </button>
         ))}
       </nav>
+      <Suspense
+        fallback={
+          <div className="toast" role="status">
+            正在打开…
+          </div>
+        }
+      >
+        {tool === 'menu' && (
+          <Toolkit
+            close={() => setTool(undefined)}
+            camera={() => setTool('photo')}
+            audio={(f) => {
+              setAudioFile(f)
+              setTool('voice')
+            }}
+            edit={(initial) => {
+              setExternal(initial)
+              setTool(undefined)
+            }}
+            add={addPictures}
+            enter={() => {
+              setTool(undefined)
+              start('entry')
+            }}
+            pair={() => {
+              setTool(undefined)
+              setPairing(true)
+            }}
+            remaining={3 - pictures.length}
+            receipt={receipt}
+            local={mode === 'local'}
+            canSee={!!(relay?.vision || (!relay && v.settings.useModel))}
+            voice={!!relay?.voice}
+            toast={toast}
+          />
+        )}
+        {tool === 'photo' && (
+          <Photo
+            add={(url) => addPictures([url])}
+            close={() => setTool(undefined)}
+            choose={() => setTool('menu')}
+          />
+        )}
+        {tool === 'voice' && (
+          <Voice
+            relay={relay}
+            initial={audioFile}
+            close={() => {
+              setAudioFile(undefined)
+              setTool(undefined)
+            }}
+            insert={(text) => {
+              setInput((prev) => (prev + (prev ? ' ' : '') + text).slice(0, 3000))
+              setAudioFile(undefined)
+              setTool(undefined)
+              toast('语音已转为文字，核对后再发送')
+            }}
+          />
+        )}
+      </Suspense>
+      {external && (
+        <DeviceEditor initial={external} toast={toast} close={() => setExternal(undefined)} />
+      )}
+      {zoom && (
+        <Sheet title="图片预览" onClose={() => setZoom(undefined)}>
+          <img className="media-zoom" alt="聊天图片预览" src={zoom} />
+        </Sheet>
+      )}
       {pairing && (
         <PairSheet
           initial={typeof pairing === 'object' ? pairing : undefined}

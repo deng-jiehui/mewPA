@@ -1,6 +1,6 @@
 {
   "name": "mewpa",
-  "version": "1.1.0-preview.1",
+  "version": "1.2.0-preview.1",
   "private": true,
   "type": "module",
   "description": "A mobile personal agent with on-device memory, web research, evolving preferences and a local ledger.",
@@ -12,6 +12,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 18470 --strictPort",
     "test": "tsx --test tests/*.test.ts",
+    "voice:prepare": "npm ci --prefix server/voice --ignore-scripts --no-fund && node --import tsx server/voice/prepare.ts",
     "trial:prepare": "npm ci --prefix server/tunnel --ignore-scripts --no-fund",
     "trial": "node --import tsx server/start.ts",
     "check": "npm test && npm run build"

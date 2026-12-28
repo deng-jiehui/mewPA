@@ -14,12 +14,13 @@ export async function scanPixels(frame: Pixels): Promise<Invitation | null> {
 export async function openCamera(
   signal: AbortSignal,
   devices: Pick<MediaDevices, 'getUserMedia'> = navigator.mediaDevices,
+  facing: 'user' | 'environment' = 'environment',
 ) {
   if (signal.aborted) throw cancelled()
   if (!devices?.getUserMedia) throw Error('当前环境无法使用相机，可选取二维码图片或粘贴配对链接。')
   const stream = await devices.getUserMedia({
     audio: false,
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 1280 } },
+    video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 1280 } },
   })
   const close = () => stream.getTracks().forEach((t) => t.stop())
   if (signal.aborted) {

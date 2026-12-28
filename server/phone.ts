@@ -5,7 +5,15 @@ import { buildAPI, fail } from './http'
 import type { Grant } from './access'
 
 const message = z.strictObject({
-  operation: z.enum(['pair', 'status', 'chat/completions', 'search', 'disconnect']),
+  operation: z.enum([
+    'pair',
+    'status',
+    'chat/completions',
+    'search',
+    'disconnect',
+    'vision',
+    'transcribe',
+  ]),
   authorization: z.string().max(88),
   payload: z.record(z.string(), z.unknown()),
 })
@@ -16,7 +24,7 @@ export function buildPhone(opts: Omit<RelayOptions, 'accounts'> & Grant) {
   const key = channelKey(invite)
   const used = new Map<string, number>()
   // 只有加密传输层监听端口。业务路由在进程内分发，不开放第二个端口。
-  const publicApp = buildAPI(opts, new Set(['/v1/phone']), 112 * 1024)
+  const publicApp = buildAPI(opts, new Set(['/v1/phone']), 3_600_000)
   publicApp.post('/v1/phone', async (req, reply) => {
     let opened
     try {

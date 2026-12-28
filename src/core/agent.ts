@@ -5,10 +5,17 @@ import { webSearch, avoidsWeb, planQueries } from './search'
 import { searchConversation } from './chatSearch'
 import { subjectOf, weatherIntent, needsCity } from './publicTopics'
 import { askModel } from './model'
+import { deviceAction } from '../actions/device'
+import { ledgerIntent, planLedger } from '../actions/ledger'
+import type { LedgerState } from '../ledger/ledger'
 import { bm25 } from './ranking'
 import { readRelayReport, relayCall, relayMessage, type RelayOptions } from './relay'
 
 export interface Session extends RelayOptions {
+  pictures?: string[]
+  receipt?: boolean
+  lastLedgerId?: string
+  ledgerState?: () => Promise<LedgerState>
   mode?: Mode
   temporary?: boolean
   now?: number
@@ -106,7 +113,13 @@ function extract(t: Turn, labels: string[]) {
     .join('\n\n')
 }
 export async function runAgent(v: Vault, input: string, session: Session): Promise<Result> {
-  const question = input.trim()
+  const question =
+    input.trim() ||
+    (session.pictures?.length
+      ? session.receipt
+        ? '识别小票并核对账目'
+        : '请描述图片中的主要内容。'
+      : '')
   if (!question || question.length > 3000) throw Error('请输入 1 至 3000 字的内容')
   const now = session.now ?? Date.now()
   const date = new Date(now)
@@ -143,9 +156,79 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     turn.localOnly = !!opts.private
     return { turn, write: opts.write, volatile: !!opts.private || temp || !setup.history }
   }
+  if (session.pictures?.length) {
+    if (!setup.useModel || mode === 'local' || avoidsWeb(question))
+      return finish('图片未发送。请连接支持图片的模型，并选择自动模式。', {
+        private: true,
+        action: 'settings',
+      })
+    if (blocked(question)) return finish('问题含有敏感信息，图片未发送。', { private: true })
+    session.step?.(session.receipt ? '正在识别小票' : '正在查看图片')
+    const { askPictures, parseReceipt } = await import('./multimodal')
+    const receipt = !!session.receipt
+    let text: string
+    try {
+      text = await askPictures(setup, session, { images: session.pictures, text: question, receipt })
+    } catch (e) {
+      if (session.signal?.aborted) throw e
+      throw Error(
+        session.relay && !session.relay.vision
+          ? '请使用支持图片的新版配对卡。'
+          : '图片请求失败，请检查模型是否支持图片，或换一张较小的图片。',
+      )
+    }
+    turn.pictures = session.pictures
+    trace.method = 'model'
+    if (receipt) {
+      try {
+        const state = await session.ledgerState?.()
+        if (!state) throw Error()
+        turn.task = parseReceipt(text, date, state.version)
+        return finish('小票已识别。请核对金额与商户，确认后才记入月簿。', { private: true })
+      } catch {
+        return finish('无法确认一笔清晰的人民币账目，未记入月簿。请手动核对。', {
+          private: true,
+          action: 'ledger',
+        })
+      }
+    }
+    return finish(text, { private: true })
+  }
+  const device = /^(?:请|帮我)?(?:记住|记下这个偏好|不要记|忘记)/.test(question)
+    ? undefined
+    : deviceAction(question, date)
+  if (device) {
+    turn.task = device
+    return finish(
+      device.kind === 'calendar'
+        ? '请核对日程，保存还需要在日历中确认。'
+        : device.kind === 'map'
+          ? '请确认目的地和地图应用。'
+          : '草稿已准备好，发送前请在对应应用里核对。',
+      { private: true },
+    )
+  }
   if (blocked(question)) {
     trace.method = 'protected'
     return finish('这条消息可能包含私密凭据或身份信息。已停止处理，不会联网或保存。', { private: true })
+  }
+  if (session.ledgerState && ledgerIntent(question)) {
+    const task = planLedger(question, date, await session.ledgerState(), session.lastLedgerId)
+    if (task) {
+      turn.task = task
+      return finish(
+        task.op === 'help'
+          ? task.hint!
+          : !task.rows.length
+            ? '没有找到匹配的记录，请尝试更换日期或商户。'
+            : task.op === 'list'
+              ? '以下是月簿中匹配的记录。'
+              : task.rows.length > 1
+                ? '找到多笔记录，请先选择一笔。'
+                : '请核对下方账目，确认前不会改动月簿。',
+        { private: true, action: 'ledger' },
+      )
+    }
   }
   const response = await session.ledger(question, date)
   if (response || personalFinance.test(question))
@@ -384,6 +467,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
 
 export function commitResult(state: Vault, chatId: string, result: Result) {
   const { turn, write, volatile } = result
+  if (turn.task || turn.pictures) return
   if (write) {
     if (!state.settings.memory) throw Error('记忆已关闭，未写入')
     const m = learn(state, write, turn.at, 'chat', { sourceTurn: turn.id })

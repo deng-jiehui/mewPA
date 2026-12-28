@@ -1,0 +1,9 @@
+{
+  "name": "mewpa-voice-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "sherpa-onnx-node": "2.0.4"
+  }
+}

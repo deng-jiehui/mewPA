@@ -46,6 +46,19 @@ public final class WebPolicyTest {
         check(!WebPolicy.allowCamera(host + "/index.html", host, new String[]{"android.webkit.resource.AUDIO_CAPTURE"}));
         check(!WebPolicy.allowCamera(host + "/index.html", host, new String[]{}));
         check(!WebPolicy.allowCamera(null, host, capture));
+        String[] audio = new String[]{"android.webkit.resource.AUDIO_CAPTURE"};
+        check(WebPolicy.allowMicrophone(host + "/index.html", host, audio));
+        check(!WebPolicy.allowMicrophone(host + "/index.html", host, capture));
+        check(!WebPolicy.allowMicrophone(host + "/index.html", "https://example.net", audio));
+        check(!WebPolicy.allowMicrophone(host + "/index.html", host, new String[]{video, audio[0]}));
+        check(!WebPolicy.allowMicrophone(host + "/index.html", host + "/else", audio));
+        check(!WebPolicy.allowMicrophone(host + "/other.html", host, audio));
+        check(WebPolicy.recipient("sms", "+8613800138000"));
+        check(!WebPolicy.recipient("sms", "123?body=inject"));
+        check(WebPolicy.recipient("mail", "demo+1@sample.org"));
+        check(!WebPolicy.recipient("mail", "alice@test.org?bcc=other@example.com"));
+        check(!WebPolicy.recipient("call", "13800138000"));
+        check(!WebPolicy.recipient("mail", "first@test.org\nsecond@test.org"));
         System.out.println("应用来源检查通过 " + passed + " 项");
     }
 }
