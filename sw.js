@@ -1,4 +1,4 @@
-const FILES=["MODEL-NOTICE.txt","THIRD-PARTY.txt","assets/dist-BJJ2bh8x.js","assets/index-BjM0Vxw5.js","assets/index-Y7cjBl-e.css","assets/jsQR-7GRoo8Iq.js","assets/phoneWire-CXUelHER.js","assets/workbook-B__j6d7D.js","icons/friend.svg","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/mark.svg","index.html","manifest.webmanifest","words.bin"], VERSION="e0a9bc58ff7a940e79";
+const FILES=["MODEL-NOTICE.txt","THIRD-PARTY.txt","assets/LedgerPage-CyN-wDpd.css","assets/LedgerPage-DWyKTwIw.js","assets/Toolkit-FBDHTuOR.js","assets/Voice-CooWyTL-.js","assets/attachments-CTc3xSLN.js","assets/dist-BJJ2bh8x.js","assets/index-B_zW2fSJ.css","assets/index-Co3NYurF.js","assets/jsQR-Bv8ppxDh.js","assets/multimodal-lMnz19G0.js","assets/phoneWire-Dyl7X7pa.js","assets/receipt-text-BNqyWlmX.js","assets/workbook-B__j6d7D.js","icons/friend.svg","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/mark.svg","index.html","manifest.webmanifest","words.bin"], VERSION="008083f9e2f911abc4";
 // 只缓存清单内的应用静态文件，不缓存对话、模型或账本请求。
 const root = self.registration.scope
 const prefix = 'mewpa:' + root + ':'
