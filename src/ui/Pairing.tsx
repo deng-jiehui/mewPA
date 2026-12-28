@@ -6,7 +6,6 @@ import {
   relayCall,
   relayMessage,
   type Invitation,
-  type Meter,
   type RelaySession,
 } from '../core/relay'
 import { Sheet } from './kit'
@@ -110,14 +109,13 @@ export function ComputerPanel({
   relay,
   open,
   disconnect,
-  update,
 }: {
   relay?: RelaySession
   open: () => void
   disconnect: () => void
-  update: (m: Meter) => void
 }) {
   const [checking, setChecking] = useState(false)
+  const [checked, setChecked] = useState(false)
   const [error, setError] = useState('')
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -147,9 +145,11 @@ export function ComputerPanel({
   async function refresh() {
     if (!relay || checking) return
     setChecking(true)
+    setChecked(false)
     setError('')
     try {
-      await relayCall({ relay, onMeter: update }, 'status', {})
+      await relayCall({ relay }, 'status', {})
+      setChecked(true)
     } catch (e) {
       setError(relayMessage(e))
     } finally {
@@ -168,28 +168,28 @@ export function ComputerPanel({
         </div>
         <button
           className="icon-btn"
-          aria-label="刷新额度"
+          aria-label="检查连接"
           disabled={checking || expired}
           onClick={refresh}
         >
           <RefreshCw size={18} />
         </button>
       </div>
-      <div className="pair-meters">
-        <div>
-          <small>剩余模型请求</small>
-          <b>{relay.chats} 次</b>
-        </div>
-        <div>
-          <small>剩余搜索</small>
-          <b>{relay.searches} 次</b>
-        </div>
-      </div>
+      {checking && (
+        <p className="fine" role="status">
+          正在检查连接…
+        </p>
+      )}
+      {!expired && checked && (
+        <p className="fine" role="status">
+          连接正常
+        </p>
+      )}
       <p className="fine">
         {until} 到期 · {new URL(relay.endpoint).hostname}
       </p>
       <p className="fine">
-        模型回复和引用复核分别计次，失败也计入。联网回答会用到搜索和模型。配对期间暂停直连设置，刷新页面后需重新扫码。
+        对话和搜索不限次数，上游服务可能按实际用量收费。配对期间暂停直连设置，刷新页面后需重新扫码。
       </p>
       {error && (
         <p className="notice" role="alert">

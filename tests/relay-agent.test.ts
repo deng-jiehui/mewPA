@@ -6,19 +6,17 @@ import { learn } from '../src/core/memory'
 
 const endpoint = 'https://local-demo.trycloudflare.com/v1'
 const token = 'mew_s1_' + 'x'.repeat(43)
-const meter = { model: 'test-1', chats: 19, searches: 40, expiresAt: Date.now() + 60000 }
-const relay = { endpoint, token, ...meter, since: Date.now() }
+const connection = { model: 'test-1', expiresAt: Date.now() + 60000 }
+const relay = { endpoint, token, ...connection, since: Date.now() }
 const ledger = async () => null
 const fixture = () => {
   const requests: { url: string; body: any; authorization: string | null }[] = []
-  const readings: number[] = []
   const session: Session = {
     ledger,
     relay: { ...relay, transport: (url, init) => session.fetcher!(url, init) },
     chat: 'A',
     modelKey: 'direct-secret',
     searchKey: 'search-secret',
-    onMeter: (m) => readings.push(m.chats),
     async fetcher(url, init) {
       requests.push({
         url: String(url),
@@ -28,7 +26,7 @@ const fixture = () => {
       return Response.json(
         String(url).endsWith('/search')
           ? {
-              meter,
+              connection,
               report: {
                 at: Date.now(),
                 queries: ['月球'],
@@ -47,7 +45,7 @@ const fixture = () => {
               },
             }
           : {
-              meter,
+              connection,
               choices: [
                 { message: { content: '月球是地球的一颗天然卫星 [1]。' }, finish_reason: 'stop' },
               ],
@@ -55,7 +53,7 @@ const fixture = () => {
       )
     },
   }
-  return { session, requests, readings }
+  return { session, requests }
 }
 
 test('配对后向电脑发消息，不能发送原服务密钥、原有聊天或长期记忆', async () => {
@@ -67,7 +65,7 @@ test('配对后向电脑发消息，不能发送原服务密钥、原有聊天�
     allowRecallToModel: true,
   })
   learn(v, '我的名字是小满', Date.now() - 5000, 'manual')
-  const { session, requests, readings } = fixture()
+  const { session, requests } = fixture()
   const past = await runAgent(v, '请写一句旧问候', {
     ...session,
     relay: undefined,
@@ -82,7 +80,6 @@ test('配对后向电脑发消息，不能发送原服务密钥、原有聊天�
   assert.equal(requests[0].authorization, 'Bearer ' + token)
   assert.equal(requests[0].body.model, 'test-1')
   assert.doesNotMatch(JSON.stringify(requests), /小满|旧问候|direct-secret|search-secret/)
-  assert.equal(readings.at(-1), 19)
   assert.doesNotMatch(JSON.stringify([v, result]), /trycloudflare|mew_s1_/)
   commitResult(v, 'A', result)
   requests.length = 0
@@ -110,6 +107,7 @@ test('配对链接和令牌误粘贴到聊天时不会联网或留在历史', as
   const v = fresh(),
     { session, requests } = fixture()
   for (const q of [
+    'https://deng-jiehui.github.io/mewPA/#connect=local-demo.' + 'a'.repeat(43),
     'https://deng-jiehui.github.io/mewPA/#pair=local-demo.' + 'a'.repeat(43),
     token,
     'mew_i1_' + 'z'.repeat(43),
@@ -131,7 +129,7 @@ test('配对不改变本机模式、月簿和记忆写入的本地边界', async
   assert.equal(requests.length, 0)
 })
 
-test('授权失效或搜索用尽不会自动切到其他服务', async () => {
+test('授权失效或上游拒绝请求不会自动切到其他服务', async () => {
   const v = fresh(),
     calls: string[] = []
   for (const status of [401, 429]) {
@@ -146,7 +144,8 @@ test('授权失效或搜索用尽不会自动切到其他服务', async () => {
         },
       },
     })
-    assert.match(result.turn.answer, status === 401 ? /配对/ : /额度|频繁/)
+    assert.match(result.turn.answer, status === 401 ? /配对/ : /上游/)
+    assert.doesNotMatch(result.turn.answer, /试用额度|余量/)
   }
   assert.deepEqual(calls, [endpoint + '/search', endpoint + '/search'])
 })

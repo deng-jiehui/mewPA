@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
-import { issueInvite } from './limits'
+import { issueInvite } from './access'
 import { buildPhone } from './phone'
 import { pairingCard, parsePublicOrigin, readSettings, tunnelEnv } from './trial'
 
@@ -114,7 +114,7 @@ async function main() {
         void end('failed')
         return
       }
-      // 免费隧道重连后地址可能变更。保持同一个本机服务与原来的额度。
+      // 免费隧道重连后地址可能变更。保持同一个本机服务和原有到期时间。
       retry = setTimeout(connect, Math.min(30000, 1500 * 2 ** (failures - 1)))
     })
   }

@@ -1,7 +1,7 @@
 import QRCode from 'qrcode'
 import { trustedEndpoint } from '../src/core/http'
 import { makeLink, phoneApp } from '../src/core/relay'
-import type { Grant } from './limits'
+import type { Grant } from './access'
 
 type Env = Record<string, string | undefined>
 export function readSettings(env: Env, now = Date.now()) {
@@ -15,14 +15,16 @@ export function readSettings(env: Env, now = Date.now()) {
     !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/.test(model)
   )
     throw Error('请设置有效的 MEWPA_API_BASE、MEWPA_MODEL 和 MEWPA_API_KEY')
+  const end = now + 86400000
+  const expiresAt = env.MEWPA_TRIAL_UNTIL ? Number(env.MEWPA_TRIAL_UNTIL) : end
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > end)
+    throw Error('试用截止时间无效')
   return {
     model,
     apiKey,
     upstream,
     origins: [new URL(phoneApp).origin, 'https://appassets.androidplatform.net'],
-    expiresAt: now + 86400000,
-    chats: 20,
-    searches: 40,
+    expiresAt,
   }
 }
 
@@ -69,11 +71,7 @@ export async function pairingCard(origin: string, options: Grant & { expiresAt: 
     '"><b>' +
     new URL(origin).hostname +
     '</b>' +
-    '<section>本次试用上限 · ' +
-    options.chats +
-    ' 次模型请求 · ' +
-    options.searches +
-    ' 次搜索<p>' +
+    '<section>对话和搜索不限次数<p>上游服务可能按实际用量收费</p><p>' +
     date +
     ' 到期（电脑时间）</p></section>' +
     '<strong>限本人使用，请勿分享二维码或链接。</strong><p>一次只连接一个页面。电脑需保持联网，刷新后可再次扫码。隧道重连时请刷新此卡片。</p>' +

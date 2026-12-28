@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { channelKey, openFrame, seal } from '../src/core/phoneWire'
 import { buildRelay, type RelayOptions } from './relay'
 import { buildAPI, fail } from './http'
-import type { Grant } from './limits'
+import type { Grant } from './access'
 
 const message = z.strictObject({
   operation: z.enum(['pair', 'status', 'chat/completions', 'search', 'disconnect']),
@@ -11,8 +11,8 @@ const message = z.strictObject({
 })
 
 export function buildPhone(opts: Omit<RelayOptions, 'accounts'> & Grant) {
-  const { invite, chats, searches, ...settings } = opts
-  const local = buildRelay({ ...settings, accounts: [{ invite, chats, searches }] })
+  const { invite, ...settings } = opts
+  const local = buildRelay({ ...settings, accounts: [{ invite }] })
   const key = channelKey(invite)
   const used = new Map<string, number>()
   // 只有加密传输层监听端口。业务路由在进程内分发，不开放第二个端口。
@@ -25,7 +25,11 @@ export function buildPhone(opts: Omit<RelayOptions, 'accounts'> & Grant) {
       return fail(reply, 401)
     }
     const now = Date.now()
-    for (const [id, end] of used) if (now >= end) used.delete(id)
+    // 按写入顺序移除过期标识，不重复扫描仍在有效期内的请求。
+    for (const [id, end] of used) {
+      if (now < end) break
+      used.delete(id)
+    }
     if (used.has(opened.id)) return fail(reply, 409)
     used.set(opened.id, now + 210000)
     const input = message.safeParse(opened.content)

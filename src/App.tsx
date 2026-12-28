@@ -35,7 +35,7 @@ import { ResponseView, SourceLink } from './ui/Turns'
 import { Memories, Growth } from './ui/Personal'
 import { Settings, type Keys } from './ui/Settings'
 import { PairSheet } from './ui/Pairing'
-import { consumePair, relayCall, type Invitation, type Meter, type RelaySession } from './core/relay'
+import { consumePair, relayCall, type Invitation, type RelaySession } from './core/relay'
 import './styles.css'
 
 const ledger = new LedgerEngine()
@@ -278,9 +278,6 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     else if (action === 'memory') navigate('memory')
   }
   const common = { v, change, toast }
-  function updateMeter(m: Meter) {
-    setRelay((active) => (active && active.token === relay?.token ? { ...active, ...m } : active))
-  }
   function disconnect() {
     if (!relay) return
     const last = relay
@@ -307,7 +304,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     try {
       const result = await runAgent(v, q, {
         mode: kind,
-        ...(relay ? { relay, onMeter: updateMeter } : keys),
+        ...(relay ? { relay } : keys),
         chat: target,
         temporary: privateMode,
         signal: request.signal,
@@ -456,7 +453,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
               <button className="model-status" onClick={() => setPanel('settings')} disabled={busy}>
                 <i className={relay || v.settings.useModel ? 'online' : ''} />
                 {relay
-                  ? '电脑 · ' + relay.model + ' · 剩余 ' + relay.chats + ' 次'
+                  ? '电脑 · ' + relay.model
                   : v.settings.useModel
                     ? '已选择 ' + v.settings.model
                     : '本机模式 · 连接对话模型'}
@@ -745,7 +742,6 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           relay={relay}
           openPair={() => setPairing(true)}
           disconnect={disconnect}
-          updateMeter={updateMeter}
           close={() => {
             setPanel(undefined)
             setWebTurn(undefined)

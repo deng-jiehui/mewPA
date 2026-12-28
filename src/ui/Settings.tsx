@@ -17,7 +17,7 @@ import { Toggle, Header, Sheet, errorMessage, type Screen } from './kit'
 
 import { Transfer } from './Transfer'
 import { ComputerPanel } from './Pairing'
-import type { Meter, RelaySession } from '../core/relay'
+import type { RelaySession } from '../core/relay'
 
 export interface Keys {
   boundTo?: string
@@ -28,7 +28,6 @@ interface Props extends Screen {
   relay?: RelaySession
   openPair: () => void
   disconnect: () => void
-  updateMeter: (m: Meter) => void
   keys: Keys
   saveKeys: (s: Keys) => void
   close: () => void
@@ -45,7 +44,6 @@ export function Settings({
   relay,
   openPair,
   disconnect,
-  updateMeter,
 }: Props) {
   const [form, setForm] = useState({ ...v.settings })
   const [feeds, setFeeds] = useState((v.settings.newsFeeds || []).join('\n'))
@@ -128,7 +126,7 @@ export function Settings({
           <Cpu size={17} />
           对话模型
         </h3>
-        <ComputerPanel relay={relay} open={openPair} disconnect={disconnect} update={updateMeter} />
+        <ComputerPanel relay={relay} open={openPair} disconnect={disconnect} />
         {!relay && (
           <div className="panel">
             <Toggle

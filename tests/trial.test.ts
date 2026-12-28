@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { issueInvite } from '../server/limits'
+import { issueInvite } from '../server/access'
 import { readSettings, tunnelEnv, parsePublicOrigin, pairingCard } from '../server/trial'
 import { parsePair } from '../src/core/relay'
 
@@ -14,8 +14,9 @@ const settings = {
 test('隧道子进程使用隔离环境，不继承模型和系统凭据，公开试用固定一天上限', () => {
   const opts = readSettings(settings, 100)
   assert.equal(opts.expiresAt, 86400100)
-  assert.equal(opts.chats, 20)
-  assert.equal(opts.searches, 40)
+  assert.equal(readSettings({ ...settings, MEWPA_TRIAL_UNTIL: '65000' }, 100).expiresAt, 65000)
+  assert.throws(() => readSettings({ ...settings, MEWPA_TRIAL_UNTIL: '99' }, 100))
+  assert.ok(!('chats' in opts || 'searches' in opts))
   assert.equal(opts.model, 'test-1')
   assert.equal(opts.upstream, 'https://models.example/v1')
   assert.ok(!opts.origins.some((s) => s === '*'))
@@ -43,6 +44,8 @@ test('本机配对卡提供能识别的链接和图片，不含模型密钥或�
   assert.equal(parsePair(card.link)?.invite, invite)
   assert.equal(card.png.subarray(1, 4).toString(), 'PNG')
   assert.match(card.html, /data:image\/png;base64,/)
-  assert.match(card.html, /剩余|试用/)
+  assert.match(card.html, /到期/)
+  assert.doesNotMatch(card.html, /剩余|上限|额度|次搜索|次模型/)
+  assert.match(card.link, /#connect=/)
   assert.doesNotMatch(card.html, /private-profile|only-the-service|models\.example|<script|<iframe/i)
 })

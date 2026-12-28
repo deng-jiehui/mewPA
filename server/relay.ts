@@ -2,10 +2,10 @@ import { type FastifyRequest } from 'fastify'
 import { buildAPI, fail } from './http'
 import { z } from 'zod'
 import { fresh } from '../src/core/state'
-import { readJSON, trustedEndpoint, type Fetcher } from '../src/core/http'
+import { NetworkError, readJSON, trustedEndpoint, type Fetcher } from '../src/core/http'
 import { isPrivateQuery } from '../src/core/agent'
 import { planQueries, webSearch } from '../src/core/search'
-import { Allowance, type Grant } from './limits'
+import { DeviceAccess, type Grant } from './access'
 
 export interface RelayOptions {
   model: string
@@ -87,9 +87,9 @@ export function buildRelay(options: RelayOptions) {
   )
     throw Error('服务配置无效')
   const url = base.endsWith('/chat/completions') ? base : base + '/chat/completions'
-  const accounts = options.accounts.map((a) => new Allowance(a))
+  const accounts = options.accounts.map((a) => new DeviceAccess(a))
   const send = options.fetcher ?? fetch
-  const status = (a: Allowance) => ({ model, expiresAt, ...a.balance() })
+  const connection = { model, expiresAt }
   const app = buildAPI(options, paths)
   const publicFetch: Fetcher = async (url, init) => {
     const u = new URL(String(url))
@@ -119,9 +119,9 @@ export function buildRelay(options: RelayOptions) {
     const form = z.strictObject({ invite: z.string().max(80) }).safeParse(req.body)
     const a = form.success ? accounts.find((a) => a.accepts(form.data.invite)) : undefined
     if (!a) return fail(reply, 401)
-    return { token: a.replace(req.headers.origin!), meter: status(a) }
+    return { token: a.replace(req.headers.origin!), connection }
   })
-  // 解析请求体后再次验证。若用户在传输过程中换了设备，旧请求不能继续操作。
+  // 请求体收齐后再验证。传输过程中若用户换了设备，旧请求不再有效。
   for (const path of ['/v1/status', '/v1/disconnect', '/v1/search', '/v1/chat/completions']) {
     app.post(path, async (req, reply) => {
       const account = authorize(req)
@@ -130,7 +130,7 @@ export function buildRelay(options: RelayOptions) {
       if (path === '/v1/status' || path === '/v1/disconnect') {
         if (!z.strictObject({}).safeParse(req.body).success) return fail(reply, 400)
         if (path === '/v1/disconnect') account.revoke()
-        return { meter: status(account) }
+        return { connection }
       }
       const search = path === '/v1/search'
       const query = search ? searchSchema.safeParse(req.body).data : undefined
@@ -141,8 +141,8 @@ export function buildRelay(options: RelayOptions) {
           : !chat || chat.model !== model
       )
         return fail(reply, 400)
-      const access = account.start(search ? 'searches' : 'chats', now())
-      if (!access) return fail(reply, 429)
+      const access = account.signal
+      if (!access) return fail(reply, 401)
       const closed = new AbortController()
       const cancel = () => closed.abort()
       reply.raw.once('close', cancel)
@@ -160,7 +160,7 @@ export function buildRelay(options: RelayOptions) {
             fetcher: publicFetch,
           })
           signal.throwIfAborted()
-          return { meter: status(account), report }
+          return { connection, report }
         }
         // 不转发客户端请求头，不接受任意 URL，不跟随跳转。只回传可见的答案。
         const data = await readJSON(
@@ -178,13 +178,13 @@ export function buildRelay(options: RelayOptions) {
         const text = output.parse(data).choices[0].message.content
         if (text.includes(apiKey) || /<think>/i.test(text)) return fail(reply, 502)
         return {
-          meter: status(account),
+          connection,
           choices: [{ message: { content: text }, finish_reason: 'stop' }],
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof NetworkError && error.status === 429) return fail(reply, 429)
         return fail(reply, access.aborted ? 401 : timeout.aborted ? 504 : 502)
       } finally {
-        account.done()
         reply.raw.removeListener('close', cancel)
       }
     })

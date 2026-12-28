@@ -24,8 +24,6 @@ export function buildAPI(
     keepAliveTimeout: 5000,
     exposeHeadRoutes: false,
   })
-  let windowAt = now(),
-    count = 0
   app.addHook('onRequest', async (req, reply) => {
     reply
       .header('Cache-Control', 'no-store')
@@ -55,11 +53,6 @@ export function buildAPI(
     }
     if (req.method !== 'POST') return fail(reply, 405)
     if (now() >= expiresAt) return fail(reply, 410)
-    if (now() - windowAt >= 60000) {
-      windowAt = now()
-      count = 0
-    }
-    if (++count > 120) return fail(reply, 429)
     if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json')
       return fail(reply, 415)
   })

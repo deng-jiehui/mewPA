@@ -13,9 +13,9 @@ import {
 const prefix = 'https://deng-jiehui.github.io/mewPA/'
 const code = 'mew_i1_' + 'a'.repeat(43)
 const endpoint = 'https://sky-test.trycloudflare.com/v1'
-const hash = '#pair=sky-test.trycloudflare.com.' + code
+const hash = '#connect=sky-test.trycloudflare.com.' + code
 const token = 'mew_s1_' + 'b'.repeat(43)
-const meter = { chats: 20, searches: 40, expiresAt: Date.now() + 86400000, model: 'test' }
+const connection = { expiresAt: Date.now() + 86400000, model: 'test' }
 test('二维码只把配对凭证放在网址片段中，解析后立即移除，不携带网关地址和密钥', () => {
   const link = makeLink('https://sky-test.trycloudflare.com', code)
   assert.equal(link, prefix + hash)
@@ -26,6 +26,7 @@ test('二维码只把配对凭证放在网址片段中，解析后立即移除�
   )
   assert.deepEqual(clean, ['/mewPA/'])
   assert.deepEqual(parsePair(link), { endpoint, invite: code })
+  assert.deepEqual(parsePair(link.replace('#connect=', '#pair=')), { endpoint, invite: code })
   assert.equal(new URL(link).search, '')
 })
 test('普通页签保持原样，伪造地址与空凭证不得发起配对', () => {
@@ -60,7 +61,7 @@ test('配对只发送凭证，后续请求只持短期访问令牌', async () =>
     const { id, content } = await openFrame(key, 'phone', JSON.parse(String(init?.body)))
     calls.push({ url: String(url), init: init!, message: content })
     return Response.json({
-      frame: await seal(key, 'computer', id, { status: 200, body: { token, meter } }),
+      frame: await seal(key, 'computer', id, { status: 200, body: { token, connection } }),
     })
   }
   const relay = await pairPhone(invitation, f)

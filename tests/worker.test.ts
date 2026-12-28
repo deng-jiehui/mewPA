@@ -4,7 +4,7 @@ import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { consumePair, phoneApp } from '../src/core/relay'
 
-const hash = '#pair=sample.tunnelmole.net.mew_i1_' + 'w'.repeat(43)
+const hash = '#connect=sample.tunnelmole.net.mew_i1_' + 'w'.repeat(43)
 function surface(preexisting: boolean) {
   const links: string[] = [],
     removed: string[] = []

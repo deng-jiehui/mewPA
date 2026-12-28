@@ -56,26 +56,6 @@
   font-size: 12px;
   color: var(--muted);
 }
-.pair-meters {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: 13px 0;
-}
-.pair-meters > div {
-  padding: 12px 14px;
-  border-radius: 15px;
-  background: #f3f0ff;
-}
-.pair-meters > div:last-child {
-  background: #eaf8f3;
-}
-.pair-meters b {
-  display: block;
-  margin-top: 3px;
-  font-size: 18px;
-  font-variant-numeric: tabular-nums;
-}
 .pair-info p {
   overflow-wrap: anywhere;
 }

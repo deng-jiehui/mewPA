@@ -21,7 +21,7 @@ const payload = {
   debug: secret,
 }
 const headers = { origin, 'content-type': 'application/json' }
-function fixture(t: TestContext, grant = 2, outbound?: Fetcher) {
+function fixture(t: TestContext, outbound?: Fetcher) {
   let time = 1770000000000
   const calls: { url: string; headers: Headers; body: string; redirect?: string }[] = []
   const server = buildRelay({
@@ -31,7 +31,7 @@ function fixture(t: TestContext, grant = 2, outbound?: Fetcher) {
     origins: [origin, otherOrigin],
     expiresAt: time + 3600000,
     now: () => time,
-    accounts: [invite, second].map((code) => ({ invite: code, chats: grant, searches: 2 })),
+    accounts: [invite, second].map((code) => ({ invite: code })),
     fetcher: async (url, init) => {
       calls.push({
         url: String(url),
@@ -120,7 +120,8 @@ test('配对码独立于网关密钥，模型请求被固定到服务器配置�
   assert.equal(res.headers['cache-control'], 'no-store')
   assert.equal(res.headers['access-control-allow-origin'], origin)
   assert.deepEqual(res.json().choices, [{ message: { content: '已连接。' }, finish_reason: 'stop' }])
-  assert.equal(res.json().meter.chats, 1)
+  assert.equal(res.json().connection.model, 'test-1')
+  assert.ok(!('meter' in res.json()))
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, 'https://gateway.example/v1/chat/completions')
   assert.equal(calls[0].headers.get('authorization'), 'Bearer ' + secret)
@@ -129,22 +130,20 @@ test('配对码独立于网关密钥，模型请求被固定到服务器配置�
   for (const s of [key, invite, secret, 'not-for-device']) assert.ok(!res.body.includes(s))
   assert.equal((await post('status', {}, key, otherOrigin)).statusCode, 401)
 })
-test('用户用量隔离，换手机即撤销旧会话，配对或退出不能重置用量', async (t) => {
-  const { calls, pair, post } = fixture(t, 1)
+test('撤销或更换配对只影响对应账户，不使另一个账户失效', async (t) => {
+  const { calls, pair, post } = fixture(t)
   const a = await pair(),
     b = await pair(second)
   assert.equal((await post('chat/completions', chat, a)).statusCode, 200)
-  assert.equal((await post('chat/completions', chat, a)).statusCode, 429)
-  assert.equal((await post('status', {}, b)).json().meter.chats, 1)
   const replacement = await pair()
   assert.notEqual(a, replacement)
   assert.equal((await post('status', {}, a)).statusCode, 401)
-  assert.equal((await post('chat/completions', chat, replacement)).statusCode, 429)
+  assert.equal((await post('chat/completions', chat, replacement)).statusCode, 200)
   assert.equal((await post('chat/completions', chat, b)).statusCode, 200)
   assert.equal((await post('disconnect', {}, b)).statusCode, 200)
   assert.equal((await post('status', {}, b)).statusCode, 401)
-  assert.equal((await post('status', {}, await pair(second))).json().meter.chats, 0)
-  assert.equal(calls.length, 2)
+  assert.equal((await post('status', {}, replacement)).statusCode, 200)
+  assert.equal(calls.length, 3)
 })
 test('禁止任意地址、工具、未知模型和超长请求，不能上传自定义订阅，错误不回显', async (t) => {
   const { pair, post, calls } = fixture(t)
@@ -179,7 +178,7 @@ test('禁止任意地址、工具、未知模型和超长请求，不能上传�
   const unknown = await post('unknown/' + key, {}, key)
   assert.ok(unknown.statusCode >= 400)
   assert.ok(!unknown.body.includes(key))
-  assert.equal((await post('status', {}, key)).json().meter.chats, 2)
+  assert.equal((await post('status', {}, key)).statusCode, 200)
   assert.equal(calls.length, 0)
 })
 test('联网搜索只请求内置公开来源，查询词与来源一起返回，不能携带网关授权', async (t) => {
@@ -187,9 +186,8 @@ test('联网搜索只请求内置公开来源，查询词与来源一起返回�
   const key = await pair()
   const result = await post('search', { query: '西湖', deep: false, official: false }, key)
   assert.equal(result.statusCode, 200)
-  const { report, meter } = result.json()
-  assert.equal(meter.searches, 1)
-  assert.equal(meter.chats, 2)
+  const { report, connection } = result.json()
+  assert.equal(connection.model, 'test-1')
   assert.deepEqual(report.queries, ['西湖'])
   assert.equal(report.evidence[0].title, '西湖')
   assert.ok(calls.length > 1)
@@ -200,29 +198,42 @@ test('联网搜索只请求内置公开来源，查询词与来源一起返回�
     assert.equal(c.body, '')
   }
 })
-test('失败消耗一次额度，不自动重试，不回传上游凭据或报错正文', async (t) => {
-  const { post, calls, pair } = fixture(t, 1, async () => new Response(secret, { status: 502 }))
+test('请求失败后不自动重试，不回传上游凭据或报错正文', async (t) => {
+  const { post, calls, pair } = fixture(t, async () => new Response(secret, { status: 502 }))
   const key = await pair()
   const failed = await post('chat/completions', chat, key)
   assert.equal(failed.statusCode, 502)
   assert.ok(!failed.body.includes(secret))
-  assert.equal((await post('chat/completions', chat, key)).statusCode, 429)
   assert.equal(calls.length, 1)
+  assert.equal((await post('chat/completions', chat, key)).statusCode, 502)
+  assert.equal(calls.length, 2)
 })
-test('过期后配对和已有授权同时停止，额度无法并发透支', async (t) => {
-  const { pair, post, calls, expire } = fixture(t, 1)
+test('上游返回 429 时保留实际状态，不泄漏上游正文，也不禁止下一次调用', async (t) => {
+  let busy = true
+  const { post, pair } = fixture(t, async () =>
+    busy ? new Response(secret, { status: 429 }) : Response.json(payload),
+  )
+  const key = await pair()
+  const result = await post('chat/completions', chat, key)
+  assert.equal(result.statusCode, 429)
+  assert.ok(!result.body.includes(secret))
+  busy = false
+  assert.equal((await post('chat/completions', chat, key)).statusCode, 200)
+})
+test('同一授权可并发请求，过期后配对和已有授权同时停止', async (t) => {
+  const { pair, post, calls, expire } = fixture(t)
   const key = await pair()
   const res = await Promise.all([
     post('chat/completions', chat, key),
     post('chat/completions', chat, key),
   ])
-  assert.deepEqual(res.map((r) => r.statusCode).sort(), [200, 429])
-  assert.equal(calls.length, 1)
+  assert.deepEqual(res.map((r) => r.statusCode).sort(), [200, 200])
+  assert.equal(calls.length, 2)
   expire()
   assert.equal((await post('pair', { invite })).statusCode, 410)
   assert.equal(
     (await post('search', { query: '北京', deep: false, official: false }, key)).statusCode,
     410,
   )
-  assert.equal(calls.length, 1)
+  assert.equal(calls.length, 2)
 })

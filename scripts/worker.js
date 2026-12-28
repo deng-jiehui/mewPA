@@ -21,9 +21,13 @@ self.addEventListener('activate', (event) => {
       // 旧版首页不能识别配对链接。仅更新该页面，避免刷新其他标签中的草稿。
       const tabs = await self.clients.matchAll({ type: 'window' })
       for (const tab of tabs) {
-        if (!tab.url.startsWith(root + '#pair=')) continue
+        if (!tab.url.startsWith(root + '#')) continue
         const hash = new URL(tab.url).hash
-        if (!/^#pair=[a-z0-9-]+\.(?:tunnelmole\.net|trycloudflare\.com)\.mew_i1_[\w-]{43}$/.test(hash))
+        if (
+          !/^#(?:connect|pair)=[a-z0-9-]+\.(?:tunnelmole\.net|trycloudflare\.com)\.mew_i1_[\w-]{43}$/.test(
+            hash,
+          )
+        )
           continue
         void tab.navigate(root + 'index.html' + hash).catch(() => {})
       }
