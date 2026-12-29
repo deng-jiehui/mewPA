@@ -10,6 +10,7 @@ import { decodePCM } from './voice/recognize'
 import { DeviceAccess, type Grant } from './access'
 import { Generations } from './generations'
 import { documentLimits } from '../src/core/fileWire'
+import { agentRequest, streamAgent } from '../src/core/fileToolWire'
 import { streamCompletion } from '../src/core/stream'
 
 export interface RelayOptions {
@@ -18,6 +19,7 @@ export interface RelayOptions {
   apiKey: string
   vision?: boolean
   streaming?: boolean
+  fileTools?: boolean
   transcribe?: (samples: Float32Array, signal: AbortSignal) => Promise<string>
   accounts: Grant[]
   origins: string[]
@@ -78,6 +80,7 @@ const chatPayload = (stream: boolean, document = false) =>
     )
 const chatSchema = chatPayload(false)
 const streamRequest = z.union([
+  z.strictObject({ op: z.literal('start'), id: z.uuid(), fileAgent: agentRequest }),
   z.strictObject({ op: z.literal('start'), id: z.uuid(), chat: chatPayload(true) }),
   z.strictObject({ op: z.literal('start'), id: z.uuid(), document: chatPayload(true, true) }),
   z.strictObject({ op: z.literal('start'), id: z.uuid(), vision: visionSchema }),
@@ -127,6 +130,7 @@ export function buildRelay(options: RelayOptions) {
     expiresAt,
     ...(options.vision ? { vision: true } : {}),
     ...(options.streaming ? { streaming: true, longFiles: true } : {}),
+    ...(options.streaming && options.fileTools ? { fileTools: true } : {}),
     ...(options.transcribe ? { voice: true } : {}),
   }
   const app = buildAPI(options, options.streaming ? new Set([...paths, '/v1/stream']) : paths)
@@ -180,13 +184,17 @@ export function buildRelay(options: RelayOptions) {
         if (command.op === 'read')
           return { connection, ...(await pool.read(command.id, command.offset)) }
         const input =
-          'chat' in command
-            ? command.chat
-            : 'document' in command
-              ? command.document
-              : options.vision && !command.vision.receipt
-                ? visionPayload(model, command.vision)
-                : undefined
+          'fileAgent' in command
+            ? options.fileTools && (options.vision || !command.fileAgent.images.length)
+              ? command.fileAgent
+              : undefined
+            : 'chat' in command
+              ? command.chat
+              : 'document' in command
+                ? command.document
+                : options.vision && !command.vision.receipt
+                  ? visionPayload(model, command.vision)
+                  : undefined
         if (
           !input ||
           input.model !== model ||
@@ -202,6 +210,8 @@ export function buildRelay(options: RelayOptions) {
                   signal,
                   AbortSignal.timeout(Math.min(120000, Math.max(1, expiresAt - now()))),
                 ])
+          if ('fileAgent' in command)
+            return streamAgent(send, base, apiKey, command.fileAgent, show, effective)
           return streamCompletion(
             send,
             url,

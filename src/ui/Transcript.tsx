@@ -119,6 +119,7 @@ const Message = memo(function Message({
         <FileCards
           files={t.files}
           scope={t.fileScope}
+          onDemand={!!t.trace.fileTools}
           question={t.question}
           busy={busy}
           reuse={() => events.current.reuse(t.files!)}

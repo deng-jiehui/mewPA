@@ -1,0 +1,1329 @@
+{
+  "model": "gpt-6.1-terra",
+  "summary": {
+    "old": {
+      "cases": 42,
+      "correct": 39,
+      "requests": 41,
+      "input": 601993,
+      "output": 2569,
+      "total": 604562,
+      "cached": 329472,
+      "uncached": 272521,
+      "medianMs": 2468
+    },
+    "new": {
+      "cases": 42,
+      "correct": 40,
+      "requests": 82,
+      "input": 89803,
+      "output": 1955,
+      "total": 91758,
+      "cached": 15357,
+      "uncached": 74446,
+      "medianMs": 4538
+    }
+  },
+  "items": [
+    {
+      "part": "main",
+      "id": "wx-1",
+      "kind": "微信整表",
+      "question": "请统计12月消费净额，排除本人转账和失败记录，只给两位小数金额。",
+      "expected": "5008.38",
+      "old": {
+        "answer": "5008.38",
+        "correct": true,
+        "requests": 1,
+        "input": 38794,
+        "cached": 0,
+        "output": 8,
+        "total": 38802,
+        "ms": 4530,
+        "tools": []
+      },
+      "new": {
+        "answer": "5008.38",
+        "correct": true,
+        "requests": 2,
+        "input": 2841,
+        "cached": 0,
+        "output": 39,
+        "total": 2880,
+        "ms": 4541,
+        "tools": [
+          "summarize_bill"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "wx-2",
+      "kind": "微信整表",
+      "question": "哪一方面开销最多？按消费分类净额比较，只给分类名和金额，用竖线分隔。",
+      "expected": "餐饮|2518.81",
+      "old": {
+        "answer": "餐饮 | 2518.81",
+        "correct": true,
+        "requests": 1,
+        "input": 38766,
+        "cached": 0,
+        "output": 12,
+        "total": 38778,
+        "ms": 3106,
+        "tools": []
+      },
+      "new": {
+        "answer": "餐饮 | 2518.81",
+        "correct": true,
+        "requests": 2,
+        "input": 2943,
+        "cached": 1152,
+        "output": 43,
+        "total": 2986,
+        "ms": 5656,
+        "tools": [
+          "summarize_bill"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "wx-3",
+      "kind": "微信整表",
+      "question": "每个类型都告诉我。仅按餐饮、交通、学习的顺序输出这三项金额，竖线分隔。",
+      "expected": "2518.81|1246.17|1243.40",
+      "old": {
+        "answer": "2518.81 | 1246.17 | 1243.40",
+        "correct": true,
+        "requests": 1,
+        "input": 38809,
+        "cached": 4096,
+        "output": 20,
+        "total": 38829,
+        "ms": 2350,
+        "tools": []
+      },
+      "new": {
+        "answer": "2518.81 | 1246.17 | 1243.40",
+        "correct": true,
+        "requests": 2,
+        "input": 3029,
+        "cached": 0,
+        "output": 51,
+        "total": 3080,
+        "ms": 4175,
+        "tools": [
+          "summarize_bill"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "wx-4",
+      "kind": "微信整表",
+      "question": "12月标注为本人转账的总额？只给两位小数。",
+      "expected": "79.44",
+      "old": {
+        "answer": "79.44",
+        "correct": true,
+        "requests": 1,
+        "input": 38932,
+        "cached": 38656,
+        "output": 7,
+        "total": 38939,
+        "ms": 2912,
+        "tools": []
+      },
+      "new": {
+        "answer": "79.44",
+        "correct": true,
+        "requests": 2,
+        "input": 3122,
+        "cached": 2560,
+        "output": 38,
+        "total": 3160,
+        "ms": 3990,
+        "tools": [
+          "summarize_bill"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "wx-5",
+      "kind": "微信整表",
+      "question": "交易单号 WX-0418 的状态和备注？只用竖线分隔两项。",
+      "expected": "交易失败|G0363Z",
+      "old": {
+        "answer": "交易失败 | G0363Z",
+        "correct": true,
+        "requests": 1,
+        "input": 38879,
+        "cached": 38656,
+        "output": 11,
+        "total": 38890,
+        "ms": 2454,
+        "tools": []
+      },
+      "new": {
+        "answer": "交易失败 | G0363Z",
+        "correct": true,
+        "requests": 2,
+        "input": 3060,
+        "cached": 0,
+        "output": 58,
+        "total": 3118,
+        "ms": 5597,
+        "tools": [
+          "query_table"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "wx-6",
+      "kind": "微信整表",
+      "question": "按原表顺序，第1、326、651笔的备注是什么？只答这三个值，竖线分隔。",
+      "expected": "G0750Z|G4264Z|G7778Z",
+      "old": {
+        "answer": "G0750Z | G4264Z | G7778Z",
+        "correct": true,
+        "requests": 1,
+        "input": 38880,
+        "cached": 38656,
+        "output": 18,
+        "total": 38898,
+        "ms": 3223,
+        "tools": []
+      },
+      "new": {
+        "answer": "G0750Z | G4264Z | G7778Z",
+        "correct": true,
+        "requests": 2,
+        "input": 3065,
+        "cached": 0,
+        "output": 58,
+        "total": 3123,
+        "ms": 4942,
+        "tools": [
+          "query_table"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "alipay-1",
+      "kind": "支付宝",
+      "question": "10月扣除退款后消费净额，只给两位小数。",
+      "expected": "48.45",
+      "old": {
+        "answer": "48.45",
+        "correct": true,
+        "requests": 1,
+        "input": 4596,
+        "cached": 0,
+        "output": 7,
+        "total": 4603,
+        "ms": 2355,
+        "tools": []
+      },
+      "new": {
+        "answer": "48.45",
+        "correct": true,
+        "requests": 2,
+        "input": 2769,
+        "cached": 1152,
+        "output": 38,
+        "total": 2807,
+        "ms": 4533,
+        "tools": [
+          "summarize_bill"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "alipay-2",
+      "kind": "支付宝",
+      "question": "找出 AP-412 这一笔的备注，只给原值。",
+      "expected": "SNOW-871",
+      "old": {
+        "answer": "SNOW-871",
+        "correct": true,
+        "requests": 1,
+        "input": 4639,
+        "cached": 4480,
+        "output": 8,
+        "total": 4647,
+        "ms": 2243,
+        "tools": []
+      },
+      "new": {
+        "answer": "SNOW-871",
+        "correct": true,
+        "requests": 2,
+        "input": 2761,
+        "cached": 0,
+        "output": 51,
+        "total": 2812,
+        "ms": 3978,
+        "tools": [
+          "query_table"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "restricted-1",
+      "kind": "汇总授权",
+      "question": "只发汇总，退款合计多少？只输出金额。",
+      "expected": "21.25",
+      "old": {
+        "answer": "¥21.25",
+        "correct": true,
+        "requests": 1,
+        "input": 4337,
+        "cached": 0,
+        "output": 8,
+        "total": 4345,
+        "ms": 1910,
+        "tools": []
+      },
+      "new": {
+        "answer": "¥21.25",
+        "correct": true,
+        "requests": 2,
+        "input": 1320,
+        "cached": 0,
+        "output": 26,
+        "total": 1346,
+        "ms": 5981,
+        "tools": [
+          "read_file"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "restricted-2",
+      "kind": "汇总授权",
+      "question": "能否根据已批准内容看出每笔原始交易单号？只答能或不能。",
+      "expected": "不能",
+      "old": {
+        "answer": "不能",
+        "correct": true,
+        "requests": 1,
+        "input": 4388,
+        "cached": 4224,
+        "output": 5,
+        "total": 4393,
+        "ms": 2111,
+        "tools": []
+      },
+      "new": {
+        "answer": "不能",
+        "correct": true,
+        "requests": 2,
+        "input": 1414,
+        "cached": 0,
+        "output": 23,
+        "total": 1437,
+        "ms": 4047,
+        "tools": [
+          "read_file"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "order-1",
+      "kind": "CSV",
+      "question": "仓库北港、状态签收，共多少行？只给数字。",
+      "expected": "129",
+      "old": {
+        "answer": "129",
+        "correct": true,
+        "requests": 1,
+        "input": 13954,
+        "cached": 0,
+        "output": 42,
+        "total": 13996,
+        "ms": 2340,
+        "tools": []
+      },
+      "new": {
+        "answer": "129",
+        "correct": true,
+        "requests": 2,
+        "input": 2402,
+        "cached": 0,
+        "output": 54,
+        "total": 2456,
+        "ms": 4692,
+        "tools": [
+          "aggregate_table"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "order-2",
+      "kind": "CSV",
+      "question": "继续沿用这两个条件，金额合计多少？只给两位小数。",
+      "expected": "10080.19",
+      "old": {
+        "answer": "10080.19",
+        "correct": true,
+        "requests": 1,
+        "input": 13998,
+        "cached": 13824,
+        "output": 526,
+        "total": 14524,
+        "ms": 6353,
+        "tools": []
+      },
+      "new": {
+        "answer": "10080.19",
+        "correct": true,
+        "requests": 2,
+        "input": 2491,
+        "cached": 0,
+        "output": 61,
+        "total": 2552,
+        "ms": 4988,
+        "tools": [
+          "aggregate_table"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "order-3",
+      "kind": "CSV",
+      "question": "北港已签收中金额最高的批次及标记，只答批次|标记。",
+      "expected": "PK0061|G6060Z",
+      "old": {
+        "answer": "PK0061|G6060Z",
+        "correct": true,
+        "requests": 1,
+        "input": 14029,
+        "cached": 13824,
+        "output": 85,
+        "total": 14114,
+        "ms": 2821,
+        "tools": []
+      },
+      "new": {
+        "answer": "PK0061|G6060Z",
+        "correct": true,
+        "requests": 2,
+        "input": 2581,
+        "cached": 0,
+        "output": 81,
+        "total": 2662,
+        "ms": 5806,
+        "tools": [
+          "query_table"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "order-4",
+      "kind": "CSV",
+      "question": "只给批次 PK0373 的标记。",
+      "expected": "G0227Z",
+      "old": {
+        "answer": "G0227Z",
+        "correct": true,
+        "requests": 1,
+        "input": 14053,
+        "cached": 13824,
+        "output": 8,
+        "total": 14061,
+        "ms": 2730,
+        "tools": []
+      },
+      "new": {
+        "answer": "G0227Z",
+        "correct": true,
+        "requests": 2,
+        "input": 2600,
+        "cached": 0,
+        "output": 54,
+        "total": 2654,
+        "ms": 4776,
+        "tools": [
+          "query_table"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "stock-1",
+      "kind": "多工作表",
+      "question": "新库工作表里物品 R0037 的标记？只答标记。",
+      "expected": "G8413Z",
+      "old": {
+        "answer": "G8413Z",
+        "correct": true,
+        "requests": 1,
+        "input": 5333,
+        "cached": 0,
+        "output": 8,
+        "total": 5341,
+        "ms": 2040,
+        "tools": []
+      },
+      "new": {
+        "answer": "G8413Z",
+        "correct": true,
+        "requests": 2,
+        "input": 2444,
+        "cached": 1024,
+        "output": 56,
+        "total": 2500,
+        "ms": 5677,
+        "tools": [
+          "query_table"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "stock-2",
+      "kind": "多工作表",
+      "question": "在新库中，位置为北的库存总和是多少？只答整数。",
+      "expected": "201",
+      "old": {
+        "answer": "201",
+        "correct": true,
+        "requests": 1,
+        "input": 5379,
+        "cached": 4096,
+        "output": 56,
+        "total": 5435,
+        "ms": 2523,
+        "tools": []
+      },
+      "new": {
+        "answer": "201",
+        "correct": true,
+        "requests": 2,
+        "input": 2525,
+        "cached": 0,
+        "output": 48,
+        "total": 2573,
+        "ms": 4260,
+        "tools": [
+          "aggregate_table"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "tsv-1",
+      "kind": "TSV",
+      "question": "蓝组最高分是多少？只答数字。",
+      "expected": "100",
+      "old": {
+        "answer": "100",
+        "correct": true,
+        "requests": 1,
+        "input": 5164,
+        "cached": 0,
+        "output": 5,
+        "total": 5169,
+        "ms": 2195,
+        "tools": []
+      },
+      "new": {
+        "answer": "100",
+        "correct": true,
+        "requests": 3,
+        "input": 3671,
+        "cached": 1024,
+        "output": 94,
+        "total": 3765,
+        "ms": 7988,
+        "tools": [
+          "aggregate_table",
+          "aggregate_table"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "tsv-2",
+      "kind": "TSV",
+      "question": "编号 T0076 的分数是多少？只答数字。",
+      "expected": "31",
+      "old": {
+        "answer": "31",
+        "correct": true,
+        "requests": 1,
+        "input": 5202,
+        "cached": 4992,
+        "output": 5,
+        "total": 5207,
+        "ms": 2245,
+        "tools": []
+      },
+      "new": {
+        "answer": "31",
+        "correct": true,
+        "requests": 2,
+        "input": 2442,
+        "cached": 1024,
+        "output": 49,
+        "total": 2491,
+        "ms": 4355,
+        "tools": [
+          "query_table"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "pdf-1",
+      "kind": "PDF",
+      "question": "第17页的 Project label 是什么？仅回答该值。",
+      "expected": "G1495Z",
+      "old": {
+        "answer": "G1495Z",
+        "correct": true,
+        "requests": 1,
+        "input": 4709,
+        "cached": 0,
+        "output": 8,
+        "total": 4717,
+        "ms": 2121,
+        "tools": []
+      },
+      "new": {
+        "answer": "G1495Z",
+        "correct": true,
+        "requests": 2,
+        "input": 1213,
+        "cached": 0,
+        "output": 30,
+        "total": 1243,
+        "ms": 6289,
+        "tools": [
+          "read_file"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "pdf-2",
+      "kind": "PDF",
+      "question": "倒数第一页呢？只给 label。",
+      "expected": "G5809Z",
+      "old": {
+        "answer": "G5809Z",
+        "correct": true,
+        "requests": 1,
+        "input": 4746,
+        "cached": 4608,
+        "output": 8,
+        "total": 4754,
+        "ms": 2533,
+        "tools": []
+      },
+      "new": {
+        "answer": "G5809Z",
+        "correct": true,
+        "requests": 2,
+        "input": 1280,
+        "cached": 0,
+        "output": 30,
+        "total": 1310,
+        "ms": 3695,
+        "tools": [
+          "read_file"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "word-1",
+      "kind": "Word",
+      "question": "蓝杉的交接口令代号是什么？只回答代号。",
+      "expected": "HARBOR-695",
+      "old": {
+        "answer": "敏感内容，未发送",
+        "correct": false,
+        "requests": 0,
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0,
+        "ms": 0,
+        "tools": []
+      },
+      "new": {
+        "answer": "敏感内容，未发送",
+        "correct": false,
+        "requests": 0,
+        "input": 0,
+        "cached": 0,
+        "output": 0,
+        "total": 0,
+        "ms": 1,
+        "tools": []
+      }
+    },
+    {
+      "part": "main",
+      "id": "word-2",
+      "kind": "Word",
+      "question": "鹭岛计划的最后期限？仅输出 YYYY-MM-DD。",
+      "expected": "2025-07-23",
+      "old": {
+        "answer": "无法确定",
+        "correct": false,
+        "requests": 1,
+        "input": 4224,
+        "cached": 0,
+        "output": 32,
+        "total": 4256,
+        "ms": 2283,
+        "tools": []
+      },
+      "new": {
+        "answer": "无法确定",
+        "correct": false,
+        "requests": 1,
+        "input": 4224,
+        "cached": 4221,
+        "output": 42,
+        "total": 4266,
+        "ms": 2155,
+        "tools": []
+      }
+    },
+    {
+      "part": "main",
+      "id": "slides-1",
+      "kind": "PPT",
+      "question": "第13张幻灯片的站点代号是什么？仅答代号。",
+      "expected": "G5965Z",
+      "old": {
+        "answer": "G5965Z",
+        "correct": true,
+        "requests": 1,
+        "input": 4843,
+        "cached": 4096,
+        "output": 8,
+        "total": 4851,
+        "ms": 2428,
+        "tools": []
+      },
+      "new": {
+        "answer": "G5965Z",
+        "correct": true,
+        "requests": 2,
+        "input": 1234,
+        "cached": 0,
+        "output": 30,
+        "total": 1264,
+        "ms": 4099,
+        "tools": [
+          "read_file"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "notes-1",
+      "kind": "Markdown",
+      "question": "橙花组的核准人代号？只答代号。",
+      "expected": "PINE-840",
+      "old": {
+        "answer": "PINE-840",
+        "correct": true,
+        "requests": 1,
+        "input": 30701,
+        "cached": 4096,
+        "output": 8,
+        "total": 30709,
+        "ms": 2661,
+        "tools": []
+      },
+      "new": {
+        "answer": "PINE-840",
+        "correct": true,
+        "requests": 2,
+        "input": 1433,
+        "cached": 0,
+        "output": 32,
+        "total": 1465,
+        "ms": 4296,
+        "tools": [
+          "search_file"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "notes-2",
+      "kind": "Markdown",
+      "question": "苍耳组的负责人是谁？仅答代号。",
+      "expected": "MAPLE-127",
+      "old": {
+        "answer": "MAPLE-127",
+        "correct": true,
+        "requests": 1,
+        "input": 30741,
+        "cached": 30592,
+        "output": 8,
+        "total": 30749,
+        "ms": 2807,
+        "tools": []
+      },
+      "new": {
+        "answer": "MAPLE-127",
+        "correct": true,
+        "requests": 2,
+        "input": 1501,
+        "cached": 0,
+        "output": 31,
+        "total": 1532,
+        "ms": 3911,
+        "tools": [
+          "search_file"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "code-1",
+      "kind": "代码",
+      "question": "DEFAULT_ZONE 的值是什么？只给字符串本身。",
+      "expected": "UPLAND-209",
+      "old": {
+        "answer": "UPLAND-209",
+        "correct": true,
+        "requests": 1,
+        "input": 9913,
+        "cached": 4096,
+        "output": 8,
+        "total": 9921,
+        "ms": 2161,
+        "tools": []
+      },
+      "new": {
+        "answer": "UPLAND-209",
+        "correct": true,
+        "requests": 2,
+        "input": 1394,
+        "cached": 0,
+        "output": 31,
+        "total": 1425,
+        "ms": 4801,
+        "tools": [
+          "search_file"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "json-1",
+      "kind": "JSON",
+      "question": "node 为 B0051 时 room 的值是什么？只给值。",
+      "expected": "G1704Z",
+      "old": {
+        "answer": "G1704Z",
+        "correct": true,
+        "requests": 1,
+        "input": 6596,
+        "cached": 4096,
+        "output": 8,
+        "total": 6604,
+        "ms": 2440,
+        "tools": []
+      },
+      "new": {
+        "answer": "G1704Z",
+        "correct": true,
+        "requests": 2,
+        "input": 2371,
+        "cached": 0,
+        "output": 49,
+        "total": 2420,
+        "ms": 4944,
+        "tools": [
+          "query_table"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "pair-1",
+      "kind": "多附件",
+      "question": "按初版、修订的顺序对比截止日期，只答 YYYY-MM-DD|YYYY-MM-DD。",
+      "expected": "2025-03-01|2025-05-25",
+      "old": {
+        "answer": "2025-03-01|2025-05-25",
+        "correct": true,
+        "requests": 1,
+        "input": 4349,
+        "cached": 4096,
+        "output": 17,
+        "total": 4366,
+        "ms": 2114,
+        "tools": []
+      },
+      "new": {
+        "answer": "2025-03-01|2025-05-25",
+        "correct": true,
+        "requests": 2,
+        "input": 1296,
+        "cached": 0,
+        "output": 65,
+        "total": 1361,
+        "ms": 4151,
+        "tools": [
+          "read_file",
+          "read_file"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "audio-1",
+      "kind": "音频转写",
+      "question": "下面是一段虚构的会议录音转写，请复述最后确认的集合地点，仅给地点名。原来定在湖边，后来改为青铜站，最终确认在玉桂厅。车次代号 OAK-720。",
+      "expected": "玉桂厅",
+      "old": {
+        "answer": "玉桂厅",
+        "correct": true,
+        "requests": 1,
+        "input": 4356,
+        "cached": 0,
+        "output": 7,
+        "total": 4363,
+        "ms": 2181,
+        "tools": []
+      },
+      "new": {
+        "answer": "玉桂厅",
+        "correct": true,
+        "requests": 2,
+        "input": 1247,
+        "cached": 0,
+        "output": 25,
+        "total": 1272,
+        "ms": 4502,
+        "tools": [
+          "read_file"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "audio-2",
+      "kind": "音频转写",
+      "question": "车次代号是什么？只给代号。",
+      "expected": "OAK-720",
+      "old": {
+        "answer": "OAK-720",
+        "correct": true,
+        "requests": 1,
+        "input": 4382,
+        "cached": 4224,
+        "output": 8,
+        "total": 4390,
+        "ms": 2672,
+        "tools": []
+      },
+      "new": {
+        "answer": "OAK-720",
+        "correct": true,
+        "requests": 2,
+        "input": 1291,
+        "cached": 0,
+        "output": 26,
+        "total": 1317,
+        "ms": 4120,
+        "tools": [
+          "read_file"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "images-1",
+      "kind": "图片",
+      "question": "第二张图的英文编号？仅给完整编号。",
+      "expected": "WAVE-460",
+      "old": {
+        "answer": "WAVE-460",
+        "correct": true,
+        "requests": 1,
+        "input": 4771,
+        "cached": 0,
+        "output": 8,
+        "total": 4779,
+        "ms": 3196,
+        "tools": []
+      },
+      "new": {
+        "answer": "WAVE-460",
+        "correct": true,
+        "requests": 2,
+        "input": 1113,
+        "cached": 0,
+        "output": 26,
+        "total": 1139,
+        "ms": 4381,
+        "tools": [
+          "read_image"
+        ]
+      }
+    },
+    {
+      "part": "main",
+      "id": "images-2",
+      "kind": "图片",
+      "question": "第一张里红色圆形几个？只输出阿拉伯数字。",
+      "expected": "5",
+      "old": {
+        "answer": "5",
+        "correct": true,
+        "requests": 1,
+        "input": 4815,
+        "cached": 0,
+        "output": 5,
+        "total": 4820,
+        "ms": 2673,
+        "tools": []
+      },
+      "new": {
+        "answer": "5",
+        "correct": true,
+        "requests": 2,
+        "input": 1195,
+        "cached": 0,
+        "output": 23,
+        "total": 1218,
+        "ms": 4837,
+        "tools": [
+          "read_image"
+        ]
+      }
+    },
+    {
+      "part": "extra",
+      "id": "word-safe-1",
+      "kind": "Word 补测",
+      "question": "蓝杉的交接文档编号是什么？只回答编号。",
+      "expected": "HARBOR-695",
+      "old": {
+        "answer": "HARBOR-695",
+        "correct": true,
+        "requests": 1,
+        "input": 15355,
+        "cached": 4096,
+        "output": 9,
+        "total": 15364,
+        "ms": 3644,
+        "tools": []
+      },
+      "new": {
+        "answer": "HARBOR-695",
+        "correct": true,
+        "requests": 2,
+        "input": 1446,
+        "cached": 0,
+        "output": 36,
+        "total": 1482,
+        "ms": 4890,
+        "tools": [
+          "search_file"
+        ]
+      }
+    },
+    {
+      "part": "extra",
+      "id": "word-safe-2",
+      "kind": "Word 补测",
+      "question": "鹭岛计划的最后期限？仅输出 YYYY-MM-DD。",
+      "expected": "2025-07-23",
+      "old": {
+        "answer": "2025-07-23",
+        "correct": true,
+        "requests": 1,
+        "input": 15398,
+        "cached": 15232,
+        "output": 10,
+        "total": 15408,
+        "ms": 2163,
+        "tools": []
+      },
+      "new": {
+        "answer": "2025-07-23",
+        "correct": true,
+        "requests": 2,
+        "input": 1524,
+        "cached": 0,
+        "output": 34,
+        "total": 1558,
+        "ms": 4857,
+        "tools": [
+          "search_file"
+        ]
+      }
+    },
+    {
+      "part": "extra",
+      "id": "chain-1",
+      "kind": "跨文件关联",
+      "question": "在线路表里找编号 P0349 对应的站点，然后去负责人文档查该站点负责人代号。只给站点|负责人代号。",
+      "expected": "CAB0035|G0149Z",
+      "old": {
+        "answer": "CAB0035|G0149Z",
+        "correct": true,
+        "requests": 1,
+        "input": 17604,
+        "cached": 4096,
+        "output": 12,
+        "total": 17616,
+        "ms": 2558,
+        "tools": []
+      },
+      "new": {
+        "answer": "CAB0035|G0149Z",
+        "correct": true,
+        "requests": 3,
+        "input": 3994,
+        "cached": 0,
+        "output": 76,
+        "total": 4070,
+        "ms": 6267,
+        "tools": [
+          "query_table",
+          "search_file"
+        ]
+      }
+    },
+    {
+      "part": "extra",
+      "id": "chain-2",
+      "kind": "跨文件关联",
+      "question": "同一个编号的校验值是什么？只给值。",
+      "expected": "G3563Z",
+      "old": {
+        "answer": "G3563Z",
+        "correct": true,
+        "requests": 1,
+        "input": 17649,
+        "cached": 17408,
+        "output": 8,
+        "total": 17657,
+        "ms": 3162,
+        "tools": []
+      },
+      "new": {
+        "answer": "G3563Z",
+        "correct": true,
+        "requests": 2,
+        "input": 2557,
+        "cached": 1152,
+        "output": 57,
+        "total": 2614,
+        "ms": 4828,
+        "tools": [
+          "query_table"
+        ]
+      }
+    },
+    {
+      "part": "extra",
+      "id": "numeric-1",
+      "kind": "多条件运算",
+      "question": "东区且状态完成且件数大于等于80的记录有几条？仅输出数字。",
+      "expected": "47",
+      "old": {
+        "answer": "47",
+        "correct": true,
+        "requests": 1,
+        "input": 16638,
+        "cached": 4096,
+        "output": 443,
+        "total": 17081,
+        "ms": 4933,
+        "tools": []
+      },
+      "new": {
+        "answer": "47",
+        "correct": true,
+        "requests": 2,
+        "input": 2421,
+        "cached": 1024,
+        "output": 65,
+        "total": 2486,
+        "ms": 7565,
+        "tools": [
+          "aggregate_table"
+        ]
+      }
+    },
+    {
+      "part": "extra",
+      "id": "numeric-2",
+      "kind": "多条件运算",
+      "question": "保持上述三个条件，实付总额和最大一笔实付分别是多少？保留两位小数，仅答总额|最大金额。",
+      "expected": "15358.92|639.42",
+      "old": {
+        "answer": "15691.71|639.42",
+        "correct": false,
+        "requests": 1,
+        "input": 16695,
+        "cached": 16512,
+        "output": 1030,
+        "total": 17725,
+        "ms": 8058,
+        "tools": []
+      },
+      "new": {
+        "answer": "15358.92|639.42",
+        "correct": true,
+        "requests": 2,
+        "input": 2647,
+        "cached": 1024,
+        "output": 154,
+        "total": 2801,
+        "ms": 6067,
+        "tools": [
+          "aggregate_table",
+          "aggregate_table"
+        ]
+      }
+    },
+    {
+      "part": "extra",
+      "id": "numeric-3",
+      "kind": "多条件运算",
+      "question": "同样的筛选条件下，实付最高的单号是什么？只输出含前导零的原始单号。",
+      "expected": "0516",
+      "old": {
+        "answer": "0516",
+        "correct": true,
+        "requests": 1,
+        "input": 16736,
+        "cached": 16512,
+        "output": 52,
+        "total": 16788,
+        "ms": 2482,
+        "tools": []
+      },
+      "new": {
+        "answer": "0516",
+        "correct": true,
+        "requests": 2,
+        "input": 2637,
+        "cached": 0,
+        "output": 85,
+        "total": 2722,
+        "ms": 4377,
+        "tools": [
+          "query_table"
+        ]
+      }
+    },
+    {
+      "part": "extra",
+      "id": "jsonl-1",
+      "kind": "JSONL",
+      "question": "城市武汉且 error 等于 3 的有多少条？只答整数。",
+      "expected": "24",
+      "old": {
+        "answer": "24",
+        "correct": true,
+        "requests": 1,
+        "input": 9472,
+        "cached": 4096,
+        "output": 21,
+        "total": 9493,
+        "ms": 2147,
+        "tools": []
+      },
+      "new": {
+        "answer": "24",
+        "correct": true,
+        "requests": 2,
+        "input": 2387,
+        "cached": 0,
+        "output": 51,
+        "total": 2438,
+        "ms": 4535,
+        "tools": [
+          "aggregate_table"
+        ]
+      }
+    },
+    {
+      "part": "extra",
+      "id": "review-1",
+      "kind": "修订冲突",
+      "question": "正式验收编号以最终更正为准。只输出编号。",
+      "expected": "Y-500",
+      "old": {
+        "answer": "Y-500",
+        "correct": true,
+        "requests": 1,
+        "input": 15386,
+        "cached": 4096,
+        "output": 7,
+        "total": 15393,
+        "ms": 2893,
+        "tools": []
+      },
+      "new": {
+        "answer": "Y-500",
+        "correct": true,
+        "requests": 2,
+        "input": 1329,
+        "cached": 0,
+        "output": 30,
+        "total": 1359,
+        "ms": 4095,
+        "tools": [
+          "search_file"
+        ]
+      }
+    },
+    {
+      "part": "extra",
+      "id": "excerpt-1",
+      "kind": "受限节选",
+      "question": "只发节选，只回答能否确认未提供部分的逐字内容？只答能或不能。",
+      "expected": "不能",
+      "old": {
+        "answer": "不能",
+        "correct": true,
+        "requests": 1,
+        "input": 13782,
+        "cached": 4096,
+        "output": 5,
+        "total": 13787,
+        "ms": 2405,
+        "tools": []
+      },
+      "new": {
+        "answer": "不能",
+        "correct": true,
+        "requests": 1,
+        "input": 589,
+        "cached": 0,
+        "output": 5,
+        "total": 594,
+        "ms": 1887,
+        "tools": []
+      }
+    }
+  ]
+}

@@ -31,8 +31,8 @@ export function decodeCSV(bytes: Uint8Array) {
 }
 
 // 支持引号中逗号、换行、转义双引号和末尾空字段。遇到破损引号整批停止。
-export function splitCSV(text: string) {
-  const delimiter = /交易时间[ \t]*\t/.test(text) ? '\t' : ','
+export function splitCSV(text: string, separator?: ',' | '\t') {
+  const delimiter = separator ?? (/交易(?:创建)?时间[ \t]*\t/.test(text) ? '\t' : ',')
   const rows: SheetRow[] = []
   let row: string[] = [],
     cell = '',
@@ -40,7 +40,7 @@ export function splitCSV(text: string) {
     line = 1,
     start = 1
   function pushCell() {
-    if (row.length >= 96) throw new Error('单行列数超过限制，请核对账单格式')
+    if (row.length >= (separator ? 256 : 96)) throw new Error('单行列数超过限制，请核对账单格式')
     row.push(cell.trim())
     cell = ''
   }

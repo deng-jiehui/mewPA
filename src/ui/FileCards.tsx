@@ -36,9 +36,19 @@ interface Props {
   remove?: (i: number) => void
   reuse?: () => void
   scope?: Turn['fileScope']
+  onDemand?: boolean
   chooseExcerpt?: (selected: boolean) => void
 }
-export function FileCards({ files, question, busy, remove, reuse, scope, chooseExcerpt }: Props) {
+export function FileCards({
+  files,
+  question,
+  busy,
+  remove,
+  reuse,
+  scope,
+  chooseExcerpt,
+  onDemand,
+}: Props) {
   const [index, setIndex] = useState<number>()
   const [showOriginal, setShowOriginal] = useState(false)
   const shortened = scope ? scope === 'excerpt' : excerptRequested(files, question)
@@ -76,16 +86,21 @@ export function FileCards({ files, question, busy, remove, reuse, scope, chooseE
                   {f.statement ? (
                     <em>
                       {scope === 'full'
-                        ? '已发整表'
+                        ? onDemand
+                          ? '已授权整表'
+                          : '已发整表'
                         : scope === 'summary'
-                          ? '仅发汇总'
+                          ? onDemand
+                            ? '仅限汇总'
+                            : '仅发汇总'
                           : '账单 · ' + f.statement.rows.length + ' 笔'}
                     </em>
                   ) : f.text.length > limits[i] && shortened ? (
-                    <em>{scope ? '已发节选' : '按问题节选'}</em>
+                    <em>{scope ? (onDemand ? '仅限节选' : '已发节选') : '按问题节选'}</em>
                   ) : (
                     <em>
-                      {scope ? '已发全文' : '全文'} · {f.text.length.toLocaleString('zh-CN')} 字
+                      {onDemand ? '按需读取' : scope ? '已发全文' : '全文'} ·{' '}
+                      {f.text.length.toLocaleString('zh-CN')} 字
                     </em>
                   )}
                 </small>
@@ -162,9 +177,11 @@ export function FileCards({ files, question, busy, remove, reuse, scope, chooseE
           {chosen.statement ? (
             <small>
               {scope === 'full'
-                ? '本轮已发送整表'
+                ? onDemand
+                  ? '可按需查询整表'
+                  : '本轮已发送整表'
                 : scope === 'summary'
-                  ? '本轮仅发汇总 · 下方为原表'
+                  ? '仅限汇总 · 下方为本机原表'
                   : '发送前核对范围'}
             </small>
           ) : (

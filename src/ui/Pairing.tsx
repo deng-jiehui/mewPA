@@ -249,7 +249,12 @@ export function ComputerPanel({
           <small>{relay.model}</small>
           {!expired && (
             <small>
-              {['文字对话', relay.vision && '图片', relay.voice && '本机转写']
+              {[
+                '文字对话',
+                relay.vision && '图片',
+                relay.voice && '本机转写',
+                relay.fileTools && '文件工具',
+              ]
                 .filter(Boolean)
                 .join(' · ')}
             </small>

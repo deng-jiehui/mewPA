@@ -37,7 +37,7 @@ export function selectAttachment(
   const named = available.filter((c) =>
     c.originals?.some((f) => question.toLowerCase().includes(f.name.toLowerCase())),
   )
-  if (named.length === 1) return named[0]
+  if (named.length) return named.find((c) => c.id === active.id) ?? named.at(-1)
   const order = question.match(/第\s*(\d+|[一二三四五六七八九])\s*份(?:文件|附件|文档|资料|表格|账单)?/)
   if (order) {
     const index = Number(order[1]) || '一二三四五六七八九'.indexOf(order[1]) + 1

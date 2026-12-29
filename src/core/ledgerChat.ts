@@ -20,6 +20,7 @@ export interface LedgerPreview {
   readonly source?: string
   readonly fullText?: string
   readonly summaryOnly?: boolean
+  readonly fileTools?: boolean
   readonly question: string
 }
 
@@ -53,7 +54,7 @@ export function ledgerFollowUp(q: string, session: LedgerSession) {
   )
 }
 // 文件核算独立于实际发送范围。指定月份不裁剪原文，明细中未计入消费的行也会保留。
-function statementSummary(
+export function statementSummary(
   file: StatementSource['statement'],
   month: string,
   question: string,
@@ -199,6 +200,7 @@ export async function queryStatement(
   file: ChatFile | undefined,
   prior: AttachmentContext | undefined,
   prepare: (source: StatementSource, previous?: AttachmentContext) => void,
+  agent?: (source: StatementSource, previous?: AttachmentContext) => Promise<string>,
 ) {
   const previous = prior?.source.kind === 'statement' ? prior.source : undefined
   const statement = file?.statement ? { ...file.statement, fileText: file.text } : previous?.statement
@@ -230,6 +232,7 @@ export async function queryStatement(
       if (!session.confirmLedger) throw new StatementError('请先核对账单')
       const preview = Object.freeze({
         source: '账单文件',
+        fileTools: !!agent,
         fullText: statement.fileText,
         summaryOnly,
         model: settings.model,
@@ -249,6 +252,7 @@ export async function queryStatement(
   const { full, summary } = source
   const submit = full ? completeFile : complete
   prepare(source, review && prior ? { ...prior, history: [] } : prior)
+  if (agent) return { answer: await agent(source, review ? undefined : prior), full }
   session.step?.(full ? '正在分析账单整表' : '正在分析账单汇总')
   const answer = await submit(settings, session, [
     {

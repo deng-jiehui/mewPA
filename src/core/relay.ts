@@ -13,6 +13,7 @@ export const connection = z.object({
   vision: z.boolean().optional(),
   streaming: z.boolean().optional(),
   longFiles: z.boolean().optional(),
+  fileTools: z.boolean().optional(),
   expiresAt: z.number().int().positive().max(8640000000000000).nullable(),
   model: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/),
 })
@@ -125,7 +126,7 @@ const packet = z.object({
 })
 export async function streamRelay(
   session: RelayOptions,
-  task: { chat: object } | { vision: object } | { document: object },
+  task: { chat: object } | { vision: object } | { document: object } | { fileAgent: object },
 ) {
   const id = crypto.randomUUID()
   const { signal } = session

@@ -55,6 +55,7 @@ export async function streamCompletion(
   onText: ShowText,
   signal?: AbortSignal,
   key = '',
+  decode?: (event: Record<string, any>) => { text?: string; done?: boolean },
 ) {
   const ctl = new AbortController()
   const cancel = () => ctl.abort()
@@ -89,6 +90,12 @@ export async function streamCompletion(
     }
     if (!data.trim()) return
     const event = JSON.parse(data)
+    if (decode) {
+      const item = decode(event)
+      append(item.text ?? '')
+      if (item.done) finished = done = true
+      return
+    }
     if (event?.error || !Array.isArray(event?.choices)) throw Error('模型流异常')
     const choice = event.choices.find(
       (c: { index?: number } | null) => c?.index === 0 || c?.index == null,
@@ -161,8 +168,10 @@ export async function streamCompletion(
       // 有些兼容服务忽略 stream 并直接返回 JSON。只取当前响应，不能重复计费。
       const data = JSON.parse(buffer)
       if (data?.error) throw Error('模型错误')
-      append(checkChoice(data?.choices?.[0]))
+      if (decode) consume(buffer)
+      else append(checkChoice(data?.choices?.[0]))
     }
+    if (decode && !finished) throw Error('工具回复未完成')
     const final = visible(answer, key, true).trim()
     if (!final) throw Error('模型缺少正文')
     emit(final)

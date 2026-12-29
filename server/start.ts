@@ -28,7 +28,7 @@ async function main() {
   await mkdir(work, { mode: 0o700 })
   const invite = issueInvite()
   const transcribe = offlineVoice()
-  const app = buildPhone({ ...settings, invite, vision: true, transcribe })
+  const app = buildPhone({ ...settings, invite, vision: true, transcribe, fileTools: true })
   console.log('图片已启用 · 本机语音转写' + (transcribe ? '已启用' : '未安装'))
   const location = await app.listen({ port: 0, host: '127.0.0.1' })
   const port = Number(new URL(location).port)

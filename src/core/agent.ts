@@ -21,6 +21,7 @@ import {
   ledgerQuestion,
 } from '../actions/ledgerQuery'
 import {
+  attachmentLabel,
   followQuestion,
   rememberAttachment,
   selectAttachment,
@@ -39,9 +40,16 @@ import { bm25 } from './ranking'
 import { readRelayReport, relayCall, relayMessage } from './relay'
 
 export interface Session extends LedgerSession {
+  confirmAttachment?: (review: {
+    host: string
+    model: string
+    text: string
+    question: string
+  }) => Promise<boolean>
   attachment?: AttachmentContext
   library?: AttachmentContext[]
   onAttachment?: (context: AttachmentContext) => void
+  onFileTools?: (steps: NonNullable<Turn['trace']['fileTools']>) => void
   audioFile?: boolean
   files?: ChatFile[]
   pictures?: string[]
@@ -190,6 +198,11 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
   if (session.relay) trace.paired = true
   let prepared: AttachmentContext | undefined
   let recipient: string | undefined
+  const nativeTools = session.relay ? session.relay.fileTools : setup.fileTools
+  async function fileAnswer(source: AttachmentSource, previous?: AttachmentContext) {
+    const { askFileAgent } = await import('./fileAgent')
+    return askFileAgent(setup, session, question, source, previous, recipient!, trace)
+  }
   function prepare(source: AttachmentSource, previous?: AttachmentContext) {
     if (!session.chat || !trace.audience || !recipient) return
     prepared = {
@@ -228,6 +241,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
           statement,
           previous,
           prepare,
+          nativeTools ? fileAnswer : undefined,
         )
         if (result.cancelled) return { ...finish('', { private: true }), cancelled: true }
         trace.method = 'model'
@@ -283,11 +297,24 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     recipient = await audienceFor(setup, session.relay, session.modelKey ?? '')
     const chatAudience = await audienceFor(setup, session.relay)
     session.signal?.throwIfAborted()
-    if (
-      previous &&
-      (!session.chat || previous.chat !== session.chat || previous.recipient !== recipient)
-    )
+    if (previous && (!session.chat || previous.chat !== session.chat))
       return finish('对话或模型已更换，请重新选择附件', { private: true })
+    if (previous && previous.recipient !== recipient) {
+      if (!session.confirmAttachment) return finish('模型连接已更换，请重新选择附件', { private: true })
+      const allowed = await session.confirmAttachment({
+        model: setup.model,
+        host: new URL(setup.endpoint).host,
+        question,
+        text:
+          attachmentLabel(previous) +
+          (previous.originals?.length ? '\n' + previous.originals.map((f) => f.name).join('、') : ''),
+      })
+      session.signal?.throwIfAborted()
+      if (allowed !== true) return { ...finish('', { private: true }), cancelled: true }
+      if (recipient !== (await audienceFor(setup, session.relay, session.modelKey ?? '')))
+        return finish('连接已变化，未发送', { private: true })
+      previous = { ...previous, audience: chatAudience, recipient, history: [] }
+    }
     trace.audience = chatAudience
     if (session.files?.some((f) => f.statement) || source?.kind === 'statement') {
       if (session.files?.length) {
@@ -323,10 +350,9 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
         return finish('请从文件卡重新选择节选范围', { private: true })
       session.step?.(audio ? '正在分析转写' : partial ? '正在分析文件节选' : '正在分析文件')
       session.onContext?.(chatAudience)
-      prepare(
-        source ?? (audio ? { kind: 'audio', transcript: question } : { kind: 'files', files: data }),
-        previous,
-      )
+      const approved: AttachmentSource =
+        source ?? (audio ? { kind: 'audio', transcript: question } : { kind: 'files', files: data })
+      prepare(approved, previous)
       const prompt = previous
         ? followQuestion(previous, question)
         : audio
@@ -334,7 +360,9 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
           : question
       let answer: string
       try {
-        answer = await askFiles(setup, session, prompt, data, previous ? undefined : sameChat, trace)
+        answer = nativeTools
+          ? await fileAnswer(approved, previous)
+          : await askFiles(setup, session, prompt, data, previous ? undefined : sameChat, trace)
       } catch (error) {
         if (session.signal?.aborted) throw error
         if (error instanceof FileDeliveryError) throw error
@@ -356,15 +384,21 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       if (!receipt) {
         session.onContext?.(chatAudience)
         if (!previous) turn.modality = 'image'
-        const { visionQuestion } = await import('./contextPlan')
-        prompt = previous
-          ? followQuestion(previous, question)
-          : visionQuestion(question, sameChat, chatAudience, session.relay, trace)
+        if (!nativeTools) {
+          const { visionQuestion } = await import('./contextPlan')
+          prompt = previous
+            ? followQuestion(previous, question)
+            : visionQuestion(question, sameChat, chatAudience, session.relay, trace)
+        }
         prepare({ kind: 'pictures', pictures }, previous)
       }
-      text = await askPictures(setup, session, { images: pictures, text: prompt, receipt })
+      text =
+        nativeTools && !receipt
+          ? await fileAnswer({ kind: 'pictures', pictures }, previous)
+          : await askPictures(setup, session, { images: pictures, text: prompt, receipt })
     } catch (e) {
       if (session.signal?.aborted) throw e
+      if (e instanceof FileDeliveryError) throw e
       throw Error(session.relay && !session.relay.vision ? '模型不支持识图' : '识图失败')
     }
     turn.pictures = session.pictures

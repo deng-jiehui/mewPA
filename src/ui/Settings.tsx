@@ -65,7 +65,7 @@ export function Settings({
     secret.modelKey !== keys.modelKey ||
     secret.searchKey !== keys.searchKey
   const later = update.phase === 'ready' && (deferUpdate || dirty)
-  const release = (update.version || '1.8.3').replace(/\.0-preview\.1$/, ' 预览版')
+  const release = (update.version || '1.9.0').replace(/\.0-preview\.1$/, ' 预览版')
   const set = (patch: Partial<typeof form>) => {
     setForm((v) => ({ ...v, ...patch }))
     setResult('')
@@ -190,6 +190,11 @@ export function Settings({
                     }}
                   />
                 </label>
+                <Toggle
+                  label="附件使用 Responses 工具调用"
+                  checked={!!form.fileTools}
+                  onChange={(fileTools) => set({ fileTools })}
+                />
                 <Toggle
                   label="允许模型使用相关记忆"
                   checked={form.allowRecallToModel}

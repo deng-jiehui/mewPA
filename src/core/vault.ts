@@ -43,7 +43,10 @@ function saveAttachment(value: Vault, store: IDBObjectStore, { turn, context }: 
     source.kind === 'statement'
       ? { month: source.month, summary: source.summary, full: source.full }
       : undefined
-  store.put({ history, scope }, progressKey(chat.id, context.id))
+  store.put(
+    { history, scope, recipient: context.recipient, audience: context.audience },
+    progressKey(chat.id, context.id),
+  )
   value.chats = [chat, ...value.chats.filter((c) => c.id !== chat.id)].slice(0, 100)
 }
 export type DeviceVault = Awaited<ReturnType<typeof openVault>>
@@ -123,6 +126,8 @@ export async function openVault(name = 'mewpa-vault') {
             const item: AttachmentContext | undefined = read.result
             if (item?.chat !== chat || item.id !== id || !progress.result) return
             const { scope, history } = progress.result
+            item.audience = progress.result.audience ?? item.audience
+            item.recipient = progress.result.recipient ?? item.recipient
             if (item.source.kind === 'statement') {
               if (typeof scope?.full !== 'boolean') return
               item.source = {

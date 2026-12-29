@@ -451,6 +451,9 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             audience: context.audience,
             financial: context.source.kind === 'statement',
             paired: !!relay,
+            fileTools: (relay ? relay.fileTools : v.settings.fileTools)
+              ? (active.turn.trace.fileTools ?? [])
+              : undefined,
           }
           if (context.source.kind === 'statement')
             turn.fileScope = context.source.full ? 'full' : 'summary'
@@ -577,8 +580,17 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         audioFile: request.turn.retryAudio && !attached.length && !selected.length,
         attachment: web ? undefined : shelf.selected(),
         library: web ? undefined : shelf.items,
+        confirmAttachment: web
+          ? undefined
+          : async (data) =>
+              valid() &&
+              selectedTab.current === 'chat' &&
+              (await ledgerReview.request({ ...data, source: '已有附件' }, request.signal)) === true,
         onAttachment: (context) => {
           if (valid() && !web) request.attachment = context
+        },
+        onFileTools: (steps) => {
+          if (valid() && !web) request.turn.trace.fileTools = steps
         },
         signal: request.signal,
         step: stage,
@@ -857,6 +869,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                 <>
                   <FileCards
                     files={files}
+                    onDemand={relay ? relay.fileTools : v.settings.fileTools}
                     question={input}
                     chooseExcerpt={(excerptOnly) =>
                       setFiles((old) => old.map((f) => ({ ...f, excerptOnly })))

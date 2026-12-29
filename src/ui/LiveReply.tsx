@@ -84,6 +84,7 @@ export function LiveReply({
         ) : (
           <div className="thinking">
             <i />
+            {/文件工具|正在调整查询|正在核对$/.test(stage) && <span>{stage}</span>}
           </div>
         )}
         {web && (

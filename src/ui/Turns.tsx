@@ -1,5 +1,6 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import { MediaMemory } from './MediaMemory'
+import { toolLabels } from '../core/fileToolLabels'
 import { ReadAloud } from './Voice'
 import {
   ArrowUpRight,
@@ -342,7 +343,7 @@ export function ResponseView({
           )}
           {t.fileScope && (
             <p className="fine">
-              本轮发送 ·{' '}
+              {t.trace.fileTools ? '可读范围' : '本轮发送'} ·{' '}
               {t.fileScope === 'summary'
                 ? '仅汇总'
                 : t.fileScope === 'excerpt'
@@ -351,6 +352,23 @@ export function ResponseView({
                     ? '整表及核算结果'
                     : '全部提取文字'}
             </p>
+          )}
+          {t.trace.fileTools && (
+            <>
+              <h3>文件工具 · {t.trace.fileTools.length} 次</h3>
+              {!t.trace.fileTools.length && <p className="fine">本轮未读取附件正文</p>}
+              {t.trace.fileTools.map((step, i) => (
+                <p className="fine" key={i}>
+                  {i + 1}. {toolLabels[step.name]}
+                  {step.file ? ' · 附件 ' + step.file : ''}
+                  {step.error
+                    ? ' · 未完成'
+                    : step.name === 'read_image'
+                      ? ' · 1 张'
+                      : ' · 返回 ' + step.chars.toLocaleString('zh-CN') + ' 字符'}
+                </p>
+              ))}
+            </>
           )}
           {t.trace.context && (
             <>

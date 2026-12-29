@@ -39,6 +39,12 @@ export interface ContextUse {
   sentChars?: number
 }
 export interface Trace {
+  fileTools?: {
+    name: import('./fileToolWire').FileTool
+    file?: number
+    chars: number
+    error?: boolean
+  }[]
   financial?: boolean
   audience?: string
   context?: ContextUse
@@ -118,6 +124,7 @@ export interface Routine {
   failures: string[]
 }
 export interface Settings {
+  fileTools?: boolean
   nickname: string
   memory: boolean
   evolve: boolean

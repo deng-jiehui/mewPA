@@ -11,10 +11,14 @@ interface Review {
 
 function ConfirmLedger({ data, decide }: Review) {
   const file = data.source === '账单文件'
+  const rebind = data.source === '已有附件'
   const [full, setFull] = useState(!!data.fullText && !data.summaryOnly)
   const Icon = file ? FileSpreadsheet : Wallet
   return (
-    <Sheet title={file ? '核对账单文件' : '核对月簿'} onClose={() => decide(false)}>
+    <Sheet
+      title={rebind ? '重新授权附件' : file ? '核对账单文件' : '核对月簿'}
+      onClose={() => decide(false)}
+    >
       <div className={'ledger-review' + (file ? ' statement-review' : '')}>
         <div className="ledger-destination">
           <Icon size={20} />
@@ -24,6 +28,11 @@ function ConfirmLedger({ data, decide }: Review) {
           </div>
         </div>
         <div className="ledger-review-question">{data.question}</div>
+        {rebind && (
+          <p className="fine">
+            配对或模型已更换。允许新连接按之前的范围使用以下附件吗？不会附加旧问答。
+          </p>
+        )}
         {data.fullText && (
           <div role="group" aria-label="本次发送范围" className="file-tabs">
             <button type="button" aria-pressed={full} onClick={() => setFull(true)}>
@@ -42,7 +51,7 @@ function ConfirmLedger({ data, decide }: Review) {
             </div>
             <DocumentText text={data.fullText} rows />
             <details className="review-extra">
-              <summary>附带核算结果</summary>
+              <summary>{data.fileTools ? '可查询的核算结果' : '附带核算结果'}</summary>
               <div className="ledger-preview">{data.text}</div>
             </details>
           </>
@@ -53,7 +62,8 @@ function ConfirmLedger({ data, decide }: Review) {
         )}
         {file && (
           <small className="review-scope">
-            本对话追问将沿用{full ? '整表' : '这份汇总'}，可随时停止引用。
+            {data.fileTools ? '按需读取，追问沿用' : '本对话追问将沿用'}
+            {full ? '整表' : '这份汇总'}，可随时停止引用。
           </small>
         )}
         <div className="ledger-review-actions">
@@ -62,7 +72,17 @@ function ConfirmLedger({ data, decide }: Review) {
           </button>
           <button className="primary" onClick={() => decide(full ? 'full' : true)}>
             <Send size={16} />
-            {file ? (full ? '发送整表' : '发送汇总') : '确认发送'}
+            {rebind
+              ? '允许引用'
+              : file
+                ? full
+                  ? data.fileTools
+                    ? '授权整表'
+                    : '发送整表'
+                  : data.fileTools
+                    ? '授权汇总'
+                    : '发送汇总'
+                : '确认发送'}
           </button>
         </div>
       </div>
