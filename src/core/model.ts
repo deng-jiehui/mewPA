@@ -124,6 +124,7 @@ export async function askModel(
       question,
       grounded,
       !session.relay && settings.allowRecallToModel ? new Set(memories.map((m) => m.id)) : undefined,
+      referenceMedia?.id,
     )
     if (stats.recent || stats.summarized) {
       trace.context = stats

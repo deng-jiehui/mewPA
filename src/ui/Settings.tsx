@@ -288,7 +288,7 @@ export function Settings({
         <div className="panel">
           <Toggle
             label="保留对话记录"
-            hint="本机保留最近 100 个会话，每个显示最近 120 轮，更早内容按重要性压缩。关闭后仅在当前会话临时衔接。"
+            hint="每个会话显示最近 120 轮。更早的内容在手机上分层压缩，容量有限。清空会话会删除相应归档，关闭记录后只在当前页面衔接。"
             checked={form.history}
             onChange={(history) => set({ history })}
           />
@@ -308,7 +308,7 @@ export function Settings({
         <div className="panel guide">
           <h3>
             <ShieldCheck size={17} />
-            mewPA · 1.5 预览版
+            mewPA · 1.6 预览版
           </h3>
           <p>
             {nativeLedger.available

@@ -1,3 +1,5 @@
+import { expansions, expansionMatch } from './synsets'
+import { filterRetained } from './archive'
 import { uid, type Vault, type Chat, type Source, type Memory, type NoteType } from './state'
 import { availableEncoder, similar } from './semantic'
 import { terms, similarity, fuse, bm25 } from './ranking'
@@ -163,7 +165,11 @@ export function withoutReferences(chat: Chat, family: Memory[]): Chat {
       !contains(t.suggestion ?? ''),
   )
   const archive = chat.archive?.filter((t) => !sources.has(t.id) && !contains(t.q) && !contains(t.a))
-  return { ...chat, turns, archive }
+  const retained = filterRetained(
+    chat.retained,
+    (t) => !sources.has(t.id) && !contains(t.q) && !contains(t.a),
+  )
+  return { ...chat, turns, archive, retained }
 }
 const aliases: Record<string, RegExp> = {
   name: /名字|姓名|我是谁|怎么叫我|叫啥|我叫|称呼|name/i,
@@ -215,19 +221,22 @@ export function rankMemories(state: Vault, query: string, now = Date.now(), limi
     const cos = similar(vector, encoder.encode(note.text))
     return cos >= 0.52 ? cos : 0
   })
+  const aliasesForQuery = expansions(query)
+  const synonyms = pool.map((m) => expansionMatch(aliasesForQuery, m.text))
   const intent = concepts(query)
   const structured = pool.map((m) =>
     aliases[m.slot]?.test(query) ? 4 : similarity(intent, concepts(m.text)),
   )
   const graph = Array<number>(pool.length).fill(0)
   const seeds = pool
-    .map((m, i) => ({ m, i, score: lex[i] + structured[i] + semantic[i] }))
+    .map((m, i) => ({ m, i, score: lex[i] + structured[i] + semantic[i] + synonyms[i] }))
     .filter((z) => z.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, 3)
   for (const { m } of seeds) for (const link of links(state, m.id, now)) graph[pool.indexOf(link)] += 1
   const rank = fuse(pool.length, [
     { scores: lex, weight: 1 },
+    { scores: synonyms, weight: 1.05 },
     { scores: semantic, weight: 1.1 },
     { scores: structured, weight: 1.35 },
     { scores: graph, weight: 0.3 },
@@ -242,7 +251,12 @@ export function rankMemories(state: Vault, query: string, now = Date.now(), limi
     }))
     .filter(
       (z) =>
-        z.score > 0 && (lex[z.i] > 0 || structured[z.i] > 0 || semantic[z.i] > 0 || graph[z.i] >= 2),
+        z.score > 0 &&
+        (lex[z.i] > 0 ||
+          structured[z.i] > 0 ||
+          semantic[z.i] > 0 ||
+          synonyms[z.i] >= 0.52 ||
+          graph[z.i] >= 2),
     )
     .sort((a, b) => b.score - a.score || b.m.created - a.m.created)
     .slice(0, limit)

@@ -34,6 +34,9 @@ export interface ContextUse {
   recalled: number
   archived: number
   clipped: number
+  retained?: number
+  historyChars?: number
+  sentChars?: number
 }
 export interface Trace {
   audience?: string
@@ -78,7 +81,18 @@ export interface DigestTurn {
   a: string
   web?: boolean
 }
+export interface ArchivePage {
+  audience: string
+  count: number
+  bytes: number
+  data: string
+}
+export interface ArchiveStore {
+  pages: ArchivePage[]
+  pending: DigestTurn[]
+}
 export interface Chat {
+  retained?: ArchiveStore
   archive?: DigestTurn[]
   id: string
   at: number

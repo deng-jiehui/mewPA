@@ -1,5 +1,7 @@
 import { blocked } from './memory'
-import { terms } from './ranking'
+import { retain, retainedFor } from './archive'
+import { bm25, terms } from './ranking'
+import { expansions, expansionMatch } from './synsets'
 import type { RelaySession } from './relay'
 import type { Chat, DigestTurn, Settings, Turn, MediaReference } from './state'
 
@@ -68,7 +70,10 @@ function edge(text: string, n: number) {
 export function condense(text: string, limit: number, query = '') {
   if (text.length <= limit) return text
   if (limit < 8) return ''
-  const words = Array.from(new Set(terms(query))).slice(0, 32)
+  const words = Array.from(new Set([...terms(query).slice(0, 40), ...expansions(query).keys()])).slice(
+    0,
+    64,
+  )
   const length = Math.max(30, Math.min(210, Math.floor((limit - 6) / 3)))
   const units: { pos: number; value: string; score: number }[] = []
   const tried = new Set<string>()
@@ -142,6 +147,7 @@ export function appendTurn(chat: Chat, turn: Turn) {
         }
       }
       const [item] = archive.splice(drop, 1)
+      retain(chat, item)
       cost -= item.q.length + item.a.length
     }
   }
@@ -153,8 +159,9 @@ export function historyFor(
   consent?: Set<string>,
 ): DigestTurn[] {
   if (!chat) return []
-  const older =
-    chat.archive?.filter((t) => t.audience === audience && !restricted(t.q) && !restricted(t.a)) ?? []
+  const older = [...retainedFor(chat.retained, audience), ...(chat.archive ?? [])]
+    .filter((t) => t.audience === audience && !restricted(t.q) && !restricted(t.a))
+    .sort((a, b) => a.at - b.at)
   const visible = chat.turns.filter((t) => {
     if (
       t.trace.audience
@@ -233,6 +240,7 @@ export function combineChat(
     id: active.id,
     at: active.at,
     turns: [...(base?.turns ?? []), ...active.turns.filter(include)].sort((a, b) => a.at - b.at),
+    retained: transient ? active.retained : base?.retained,
     archive: transient
       ? active.archive?.filter(
           (t) => !media(t.modality) || relevantMedia(t.q + t.a, question, t.modality),
@@ -248,10 +256,32 @@ export function attachmentReference(
 ): MediaReference | undefined {
   if (!chat) return
   const kind = linkedMedia(question)
+  if (
+    !chat.turns.some((t) => t.modality) &&
+    !chat.archive?.some((t) => t.modality) &&
+    !(kind === 'voice' && chat.retained)
+  )
+    return
   const candidates = historyFor(chat, audience, relay).filter(
     (t) => t.modality && (kind ? t.modality === kind : t.modality !== 'voice'),
   )
-  const item = candidates.at(-1)
+  let item = candidates.at(-1)
+  if (candidates.length > 1) {
+    // 指代最近附件时保留时间顺序，点名具体对象时优先匹配原问题和文字说明。
+    if (/(?:第一|最早|最初)(?:张|份|段|个)/.test(question)) item = candidates[0]
+    else if (!/最后一|最新|刚刚发|刚发的|上一(?:张|份|段)|最近一/.test(question)) {
+      const focus = question.replace(
+        /我之前|之前的|刚才的|图片|照片|截图|附件|文件|资料|文档|上次|这张|那张|语音|转写|音频|是什么/g,
+        ' ',
+      )
+      const texts = candidates.map((c) => c.q + ' ' + c.a)
+      const synonyms = expansions(focus)
+      const lexical = bm25(focus, texts)
+      const scores = lexical.map((n, i) => n + expansionMatch(synonyms, texts[i]))
+      const peak = Math.max(...scores)
+      if (peak > 0) item = candidates[scores.lastIndexOf(peak)]
+    }
+  }
   if (!item?.modality) return
   return {
     id: item.id,

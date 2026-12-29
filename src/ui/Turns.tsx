@@ -359,8 +359,18 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
                 {t.trace.context.archived
                   ? '本次包含 ' + t.trace.context.archived + ' 轮归档摘要。'
                   : ''}
+                {t.trace.context.retained
+                  ? '其中 ' + t.trace.context.retained + ' 轮来自更早的压缩记录。'
+                  : ''}
                 {t.trace.context.clipped ? '较长的近期回答也已节选。' : ''}
               </p>
+              {!!t.trace.context.historyChars && !!t.trace.context.sentChars && (
+                <p className="fine">
+                  可用历史 {t.trace.context.historyChars.toLocaleString('zh-CN')} 字符，本次附带{' '}
+                  {t.trace.context.sentChars.toLocaleString('zh-CN')}{' '}
+                  字符（含摘要标记）。不含本轮问题和附件。
+                </p>
+              )}
             </>
           )}
           <h3>引用的记忆</h3>

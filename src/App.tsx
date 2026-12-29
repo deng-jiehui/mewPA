@@ -47,8 +47,9 @@ import { consumePair, type Invitation } from './core/relay'
 import { useConnection } from './ui/useConnection'
 import type { LedgerState } from './ledger/ledger'
 import type { DeviceAction } from './actions/device'
-import { DeviceEditor, DraftCard } from './ui/DeviceEditor'
-import { LedgerCard } from './ui/LedgerCard'
+const DeviceEditor = lazy(() => import('./ui/DeviceEditor').then((m) => ({ default: m.DeviceEditor })))
+const DraftCard = lazy(() => import('./ui/DeviceEditor').then((m) => ({ default: m.DraftCard })))
+const LedgerCard = lazy(() => import('./ui/LedgerCard').then((m) => ({ default: m.LedgerCard })))
 import './styles.css'
 import './ui/Actions.css'
 import './ui/Controls.css'
@@ -635,21 +636,31 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                           : undefined
                       }
                     >
-                      {t.task?.kind === 'ledger' ? (
-                        <LedgerCard
-                          plan={t.task}
-                          invoke={invoke}
-                          toast={toast}
-                          complete={(text, lastId) => finishCard(t.id, text, lastId)}
-                        />
-                      ) : t.task ? (
-                        <DraftCard
-                          draft={t.task}
-                          edit={() => {
-                            if (t.task && t.task.kind !== 'ledger') setExternal(t.task)
-                          }}
-                        />
-                      ) : null}
+                      {t.task && (
+                        <Suspense
+                          fallback={
+                            <p className="fine" role="status">
+                              正在打开草稿…
+                            </p>
+                          }
+                        >
+                          {t.task.kind === 'ledger' ? (
+                            <LedgerCard
+                              plan={t.task}
+                              invoke={invoke}
+                              toast={toast}
+                              complete={(text, lastId) => finishCard(t.id, text, lastId)}
+                            />
+                          ) : (
+                            <DraftCard
+                              draft={t.task}
+                              edit={() => {
+                                if (t.task && t.task.kind !== 'ledger') setExternal(t.task)
+                              }}
+                            />
+                          )}
+                        </Suspense>
+                      )}
                     </ResponseView>
                   </article>
                 ))}
@@ -1140,7 +1151,15 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         )}
       </Suspense>
       {external && (
-        <DeviceEditor initial={external} toast={toast} close={() => setExternal(undefined)} />
+        <Suspense
+          fallback={
+            <div className="toast" role="status">
+              正在打开草稿…
+            </div>
+          }
+        >
+          <DeviceEditor initial={external} toast={toast} close={() => setExternal(undefined)} />
+        </Suspense>
       )}
       {zoom && (
         <Sheet title="图片预览" onClose={() => setZoom(undefined)}>

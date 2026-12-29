@@ -1,5 +1,6 @@
 import { mediaNames } from '../core/mediaMemory'
 import { condense } from '../core/context'
+import { hasSynsets } from '../core/synsets'
 import { availableEncoder } from '../core/semantic'
 import { useState, useEffect, useMemo } from 'react'
 import {
@@ -114,15 +115,22 @@ export function Memories({ v, change, toast }: Screen) {
   const [kind, setKind] = useState<NoteType>('fact')
   const [remove, setRemove] = useState(false)
   const [semantic, setSemantic] = useState(!!availableEncoder())
+  const [wordNet, setWordNet] = useState(hasSynsets)
   useEffect(() => {
-    const ready = () => setSemantic(!!availableEncoder())
+    const ready = () => {
+      setSemantic(!!availableEncoder())
+      setWordNet(hasSynsets())
+    }
     window.addEventListener('mew-vectors', ready)
     ready()
     return () => window.removeEventListener('mew-vectors', ready)
   }, [])
   const relatedIds = useMemo(
-    () => (keyword.trim() && semantic ? rankMemories(v, keyword, Date.now(), 8).map((n) => n.id) : []),
-    [keyword, v, semantic],
+    () =>
+      keyword.trim() && (semantic || wordNet)
+        ? rankMemories(v, keyword, Date.now(), 8).map((n) => n.id)
+        : [],
+    [keyword, v, semantic, wordNet],
   )
   const active = current(v)
   const found = v.memories.find((m) => m.id === detail)
@@ -200,7 +208,7 @@ export function Memories({ v, change, toast }: Screen) {
           label="长期记忆"
           hint={
             v.settings.memory
-              ? semantic
+              ? semantic || wordNet
                 ? '只保存你确认的信息 · 本机语义检索'
                 : '只保存你确认的信息'
               : '已暂停，原有记录已保留'
