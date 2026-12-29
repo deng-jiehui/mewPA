@@ -3,7 +3,10 @@ export type Topic = 'chat' | 'research' | 'writing' | 'plan'
 export type Habit = 'brief' | 'detail' | 'steps' | 'sources' | 'official'
 export type Source = 'manual' | 'chat' | 'confirmed' | 'import'
 export type NoteType = 'profile' | 'preference' | 'goal' | 'fact'
+export type MediaKind = 'image' | 'file' | 'voice'
+export type MediaNote = { kind: MediaKind; count: number; thumbnails?: string[]; transcript?: string }
 export interface Memory {
+  media?: MediaNote
   id: string
   family: string
   text: string
@@ -25,7 +28,16 @@ export interface Evidence {
   date?: string
   kind: 'excerpt' | 'summary' | 'paper' | 'news'
 }
+export interface ContextUse {
+  recent: number
+  summarized: number
+  recalled: number
+  archived: number
+  clipped: number
+}
 export interface Trace {
+  audience?: string
+  context?: ContextUse
   paired?: boolean
   reusedFrom?: string
   queries: string[]
@@ -34,9 +46,13 @@ export interface Trace {
   notes: string[]
   applied: string[]
   warnings: string[]
-  method: 'device' | 'extract' | 'model' | 'grounded' | 'empty' | 'unavailable' | 'protected'
+  method: 'device' | 'recall' | 'extract' | 'model' | 'grounded' | 'empty' | 'unavailable' | 'protected'
 }
+export type MediaReference = { id: string; kind: MediaKind; text: string }
 export interface Turn {
+  mediaReference?: MediaReference
+  modality?: MediaKind
+  temporary?: boolean
   files?: import('./chatFiles').ChatFile[]
   pictures?: string[]
   task?: import('../actions/device').DeviceAction | import('../actions/ledger').LedgerPlan
@@ -53,7 +69,17 @@ export interface Turn {
   localOnly?: boolean
   feedback?: 'ok' | 'bad' | Habit
 }
+export interface DigestTurn {
+  modality?: MediaKind
+  id: string
+  audience: string
+  at: number
+  q: string
+  a: string
+  web?: boolean
+}
 export interface Chat {
+  archive?: DigestTurn[]
   id: string
   at: number
   turns: Turn[]

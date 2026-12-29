@@ -814,3 +814,41 @@
 .ml-trend figcaption small {
   font-size: 11px;
 }
+
+.ml-recovery {
+  margin: 10px 0 16px;
+}
+.ml-recovery p:is(.ml-linked, .ml-linking, .ml-slow) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 12px 14px;
+  color: #096d5a;
+  background: #e5f7f1;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.ml-recovery svg {
+  flex: none;
+}
+.ml-recovery p.ml-slow {
+  display: block;
+  color: var(--ink);
+  background: var(--ios-fill);
+}
+.ml-recovery > button {
+  width: 100%;
+  margin: 4px 0;
+}
+.ml-recovery .ml-link {
+  justify-content: center;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ml-linking svg {
+    animation: file-spin 1.5s linear infinite;
+  }
+}

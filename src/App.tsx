@@ -25,7 +25,8 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
-import { type Mode, type Turn, type Vault, uid } from './core/state'
+import { type Mode, type Turn, type Vault, type Chat, uid } from './core/state'
+import { rememberInChat } from './core/context'
 import { type DeviceVault } from './core/vault'
 import { runAgent, commitResult, stateLabel } from './core/agent'
 import { LedgerEngine, isLedgerAction } from './ledger/engine'
@@ -36,7 +37,9 @@ const LedgerPage = lazy(() =>
 import { Empty, IconButton, Sheet, errorMessage, type Page, when } from './ui/kit'
 import { ResponseView, SourceLink } from './ui/Turns'
 const Memories = lazy(() => import('./ui/Personal').then((module) => ({ default: module.Memories })))
-import { Settings, type Keys } from './ui/Settings'
+import type { Keys } from './ui/Settings'
+import { withoutReferences } from './core/memory'
+const Settings = lazy(() => import('./ui/Settings').then((m) => ({ default: m.Settings })))
 import { PairSheet } from './ui/Pairing'
 import { Welcome } from './ui/Welcome'
 import { tapDown, tapClick } from './ui/touch'
@@ -50,6 +53,7 @@ import './styles.css'
 import './ui/Actions.css'
 import './ui/Controls.css'
 import './ui/Files.css'
+import './ui/MediaMemory.css'
 import { fileCount, filePrompt, type ChatFile } from './core/chatFiles'
 const FileCards = lazy(() => import('./ui/FileCards').then((m) => ({ default: m.FileCards })))
 const FileStart = lazy(() => import('./ui/FileCards').then((m) => ({ default: m.FileStart })))
@@ -98,6 +102,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const [panel, setPanel] = useState<'history' | 'settings' | 'mode'>()
   const [currentId, setId] = useState<string>(uid)
   const [transient, setTransient] = useState<Turn[]>([])
+  const liveChat = useRef<Chat | undefined>(undefined)
   const [privateMode, setPrivate] = useState(false)
   const [credentials, setKeys] = useState<Keys>(newKeys)
   const [pairing, setPairing] = useState<Invitation | true | 'scan' | undefined>(() =>
@@ -110,11 +115,13 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const [tool, setTool] = useState<'menu' | 'photo' | 'voice'>()
   const [external, setExternal] = useState<DeviceAction>()
   const [audioFile, setAudioFile] = useState<File>()
+  const [voiceDraft, setVoiceDraft] = useState(false)
   const [files, setFiles] = useState<ChatFile[]>([])
   const [pictures, setPictures] = useState<string[]>([])
   const [receipt, setReceipt] = useState(false)
   const [zoom, setZoom] = useState<string>()
   const resetMedia = () => {
+    setVoiceDraft(false)
     setFiles([])
     setPictures([])
     setReceipt(false)
@@ -183,6 +190,19 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setMessage(''), 2900)
   }, [])
+  const priorNotes = useRef(v.memories)
+  useEffect(() => {
+    const previous = priorNotes.current
+    priorNotes.current = v.memories
+    if (!previous.length) return
+    const current = new Set(v.memories.map((m) => m.id))
+    const deleted = previous.filter((m) => !current.has(m.id))
+    if (!deleted.length) return
+    controller.current?.abort()
+    if (liveChat.current) liveChat.current = withoutReferences(liveChat.current, deleted)
+    setTransient((old) => withoutReferences({ id: currentId, at: 0, turns: old }, deleted).turns)
+    setWebTurn(undefined)
+  }, [v.memories, currentId])
   const device = useConnection(!!pairing, toast)
   const relay = device.relay
   const restoring = !relay && (device.remembered || device.phase === 'loading')
@@ -216,6 +236,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     channel.onmessage = () => {
       setPanel(undefined)
       controller.current?.abort()
+      liveChat.current = undefined
       setTransient([])
       setWebTurn(undefined)
       void refresh()
@@ -302,6 +323,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     controller.current?.abort()
     lastLedgerId.current = undefined
     setId(id)
+    liveChat.current = undefined
     setTransient([])
     setPrivate(temporary)
     resetMedia()
@@ -325,6 +347,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     resetMedia()
     controller.current?.abort()
     setId(uid())
+    liveChat.current = undefined
     setTransient([])
     setWebTurn(undefined)
     await device.forget(erase)
@@ -371,6 +394,8 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         ...(relay ? { relay } : keys),
         chat: target,
         temporary: privateMode,
+        liveChat: web ? undefined : liveChat.current,
+        voiceInput: attachments && !web && voiceDraft,
         signal: request.signal,
         step: stage,
         pictures: hasPictures ? selected : undefined,
@@ -392,6 +417,15 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           if (!web) setInput(q)
           return
         }
+      }
+      if (!web) {
+        if (attachments) setVoiceDraft(false)
+        const active =
+          liveChat.current?.id === target
+            ? liveChat.current
+            : { id: target, at: result.turn.at, turns: [] }
+        rememberInChat(active, result.turn, privateMode || !v.settings.history)
+        liveChat.current = active
       }
       if (attached && result.turn.files) {
         setFiles([])
@@ -575,6 +609,12 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                         ))}
                       </div>
                     )}
+                    {t.modality === 'voice' && (
+                      <div className="voice-origin">
+                        <Mic size={13} />
+                        语音转写
+                      </div>
+                    )}
                     <div className="question">{t.question}</div>
                     <ResponseView
                       {...common}
@@ -631,7 +671,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
               </div>
             )}
             {privateMode && (
-              <p className="private-hint">不保存对话，不读写记忆。联网和模型设置仍然生效。</p>
+              <p className="private-hint">本次可连续追问，结束后不保留，不使用长期记忆。</p>
             )}
             <div className="composer">
               {!!files.length && (
@@ -657,7 +697,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                         <ArrowUpRight size={14} />
                       </button>
                     ) : (
-                      files.length + ' 份 · 名称和文字发给模型，本机不存历史'
+                      files.length + ' 份 · 名称和文字发给模型，可在本会话追问'
                     )}
                   </div>
                 </>
@@ -705,7 +745,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                   <p className="picture-hint">
                     {receipt
                       ? '这张图会发给模型提取账目。请先遮住账号，核对后再记账。'
-                      : '将图片和本次问题发给模型，不联网搜索，不存入历史。'}
+                      : '本轮图片交给模型，当前会话可沿用描述，原图不存历史。'}
                   </p>
                 </>
               )}
@@ -726,7 +766,10 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                           : '搜索、记账，或记住一个偏好…'
                 }
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {
+                  setInput(e.target.value)
+                  if (!e.target.value.trim()) setVoiceDraft(false)
+                }}
                 onKeyDown={(e) => {
                   if (
                     e.key === 'Enter' &&
@@ -763,6 +806,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                     newChat(!privateMode)
                     setInput(currentDraft)
                     setFiles(files)
+                    setVoiceDraft(voiceDraft)
                     setWebTurn(undefined)
                     setSearchText('')
                     toast(privateMode ? '已恢复普通对话' : '已开启临时对话')
@@ -1086,6 +1130,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
               setTool(undefined)
             }}
             insert={(text) => {
+              setVoiceDraft(true)
               setInput((prev) => (prev + (prev ? ' ' : '') + text).slice(0, 3000))
               setAudioFile(undefined)
               setTool(undefined)
@@ -1122,21 +1167,29 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         />
       )}
       {panel === 'settings' && (
-        <Settings
-          {...common}
-          keys={keys}
-          saveKeys={setKeys}
-          relay={relay}
-          openPair={() => setPairing(true)}
-          pairingState={device}
-          disconnect={() => void disconnect()}
-          close={() => {
-            setPanel(undefined)
-            setWebTurn(undefined)
-            if (!v.settings.history) newChat()
-          }}
-          reset={reset}
-        />
+        <Suspense
+          fallback={
+            <div className="toast" role="status">
+              正在打开设置…
+            </div>
+          }
+        >
+          <Settings
+            {...common}
+            keys={keys}
+            saveKeys={setKeys}
+            relay={relay}
+            openPair={() => setPairing(true)}
+            pairingState={device}
+            disconnect={() => void disconnect()}
+            close={() => {
+              setPanel(undefined)
+              setWebTurn(undefined)
+            }}
+            clearSession={() => newChat()}
+            reset={reset}
+          />
+        </Suspense>
       )}
       {panel === 'history' && (
         <Sheet

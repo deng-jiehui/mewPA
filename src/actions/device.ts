@@ -154,7 +154,8 @@ export function deviceAction(raw: string, now = new Date()): DeviceAction | unde
     ) ||
     /(?:加到日历|记到日历|加入日历)/.test(q) ||
     ((datePattern.test(q) || /明早|明晚|今晚/.test(q)) &&
-      /提醒我|安排|开会|周会|参加会议|添加日程/.test(q) &&
+      (/提醒我|开会|周会|参加会议|添加日程|安排(?:个|一场|一个)?(?:会议|面试|活动|约会)/.test(q) ||
+        (/安排/.test(q) && /(?:点|时|\d[:：]\d)/.test(q))) &&
       !/[？?]|什么时候|如何|不要|不想|不用/.test(q))
   )
     return calendar(q, now)

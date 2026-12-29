@@ -2,6 +2,11 @@ package cn.mewpa.mobile;
 
 import android.app.Notification;
 import android.os.Bundle;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.content.ComponentName;
 import android.os.Parcelable;
 import android.service.notification.NotificationListenerService;
@@ -12,32 +17,77 @@ import java.security.MessageDigest;
 
 /** 不扫描历史、不访问其他应用数据、不转发通知全文。无法明确判断时等待用户导入账单。 */
 public final class PaymentListener extends NotificationListenerService {
-    private static volatile boolean connected;
-    static boolean connected() { return connected; }
+    private static final ListenerHealth HEALTH = new ListenerHealth();
+    private final Object identity = new Object();
+
+    static boolean connected() { return HEALTH.connected(); }
+    static String phase() { return HEALTH.phase(SystemClock.elapsedRealtime()); }
+    static void clearAttempt() { HEALTH.clearAttempt(); }
+
+    // 调用方在通知队列线程中执行。重绑不会读取历史通知，也不更改系统授予的权限。
+    static void ensure(Context context, boolean manual, boolean repair) {
+        Context app = context.getApplicationContext();
+        ReceiptQueue queue = ReceiptQueue.get(app);
+        boolean enabled = queue.enabledAt() > 0L;
+        boolean authorized = queue.authorized();
+        if (!enabled || !authorized) {
+            clearAttempt();
+            if (manual) throw new IllegalStateException("请先开启采集并授予通知访问权限");
+            return;
+        }
+        if (!HEALTH.begin(enabled, authorized, manual, SystemClock.elapsedRealtime())) return;
+        ComponentName component = new ComponentName(app, PaymentListener.class);
+        try {
+            PackageManager pm = app.getPackageManager();
+            int mode = pm.getComponentEnabledSetting(component);
+            // 仅用户点“修复监听组件”时重新登记自己的服务。若上次修复被打断，先恢复组件。
+            if (manual && repair && !connected()) {
+                try {
+                    pm.setComponentEnabledSetting(component, PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP);
+                } finally {
+                    pm.setComponentEnabledSetting(component, PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                            PackageManager.DONT_KILL_APP);
+                }
+            } else if (mode == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                pm.setComponentEnabledSetting(component, PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP);
+            }
+            if (!connected() && queue.enabledAt() > 0L && queue.authorized()) requestRebind(component);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if ("timeout".equals(phase())) MainActivity.signalNotifications();
+            }, ListenerHealth.WAIT_MS + 100L);
+        } catch (RuntimeException ignored) {
+            HEALTH.failed();
+            if (manual) throw new IllegalStateException("系统未接受连接请求，请重新授权通知使用权");
+        } finally {
+            MainActivity.signalNotifications();
+        }
+    }
 
     @Override
     public void onListenerConnected() {
         super.onListenerConnected();
-        connected = true;
+        HEALTH.bound(identity);
         MainActivity.signalNotifications();
+    }
+
+    private void lostConnection() {
+        if (!HEALTH.lost(identity)) return;
+        MainActivity.signalNotifications();
+        Context app = getApplicationContext();
+        ReceiptQueue.IO.execute(() -> ensure(app, false, false));
     }
 
     @Override
     public void onListenerDisconnected() {
         super.onListenerDisconnected();
-        connected = false;
-        MainActivity.signalNotifications();
-        ReceiptQueue queue = ReceiptQueue.get(this);
-        if (queue.enabledAt() > 0L && queue.authorized()) {
-            try {
-                requestRebind(new ComponentName(this, PaymentListener.class));
-            } catch (RuntimeException ignored) { /* 由系统管理重连。 */ }
-        }
+        lostConnection();
     }
 
     @Override
     public void onDestroy() {
-        connected = false;
+        lostConnection();
         super.onDestroy();
     }
 

@@ -1,4 +1,5 @@
 import { Fragment, useState, lazy, Suspense, type ReactNode } from 'react'
+const MediaMemory = lazy(() => import('./MediaMemory').then((m) => ({ default: m.MediaMemory })))
 const ReadAloud = lazy(() => import('./Voice').then((x) => ({ default: x.ReadAloud })))
 import {
   ArrowUpRight,
@@ -136,7 +137,12 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
       if (!actual?.suggestion || actual.suggestedState) throw Error('这条信息已处理')
       if (save) {
         if (!s.settings.memory) throw Error('请先开启长期记忆')
-        const note = learn(s, actual.suggestion, Date.now(), 'confirmed', { sourceTurn: actual.id })
+        const note = learn(s, actual.suggestion, Date.now(), 'confirmed', {
+          sourceTurn: actual.id,
+          ...(actual.modality === 'voice'
+            ? { media: { kind: 'voice' as const, count: 1, transcript: actual.suggestion } }
+            : {}),
+        })
         actual.trace.notes = [note.id]
       }
       actual.suggestedState = save ? 'saved' : 'dismissed'
@@ -163,12 +169,42 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
             }
           >
             {stateLabel(t)}
+            {t.trace.context?.summarized || t.trace.context?.clipped ? ' · 已压缩上下文' : ''}
             {t.evidence.length > 0 ? ' · ' + t.evidence.length + ' 条来源' : ''}
           </span>
         </div>
       )}
+      {t.mediaReference && t.trace.method !== 'recall' && (
+        <details className="memo-reference">
+          <summary>
+            本轮参考了先前的
+            {{ image: '图片描述', voice: '语音转写', file: '文件摘要' }[t.mediaReference.kind]}
+          </summary>
+          <p>{t.mediaReference.text}</p>
+        </details>
+      )}
       <CitedAnswer turn={t} />
       {children}
+      {!web && !!t.modality && !t.temporary && v.settings.memory && (
+        <Suspense fallback={null}>
+          <MediaMemory
+            turn={t}
+            v={v}
+            change={change}
+            toast={toast}
+            open={() => go('memory', t.question)}
+          />
+        </Suspense>
+      )}
+      {t.localOnly && t.action === 'memory' && notes.some((m) => m.media?.thumbnails?.length) && (
+        <div className="memo-gallery">
+          {notes
+            .flatMap((m) => m.media?.thumbnails ?? [])
+            .map((thumb, i) => (
+              <img src={thumb} key={i} alt={'已保存的图片 ' + (i + 1)} />
+            ))}
+        </div>
+      )}
       {t.evidence.some((s) => s.engine.includes('Open-Meteo')) && (
         <p className="fine weather-credit">
           天气数据来自{' '}
@@ -309,6 +345,22 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
                 </p>
               ))}
               <p className="fine">只分析本轮发送的文字。点对话中的文件卡片可核对具体内容。</p>
+            </>
+          )}
+          {t.trace.context && (
+            <>
+              <h3>本次使用的会话上下文</h3>
+              <p className="fine">
+                近期 {t.trace.context.recent} 轮 · 摘要 {t.trace.context.summarized} 轮 · 相关召回{' '}
+                {t.trace.context.recalled} 轮
+              </p>
+              <p className="fine">
+                只衔接本会话中同一连接的内容。早期记录按目标、更正、待办和相关性抽取原句。
+                {t.trace.context.archived
+                  ? '本次包含 ' + t.trace.context.archived + ' 轮归档摘要。'
+                  : ''}
+                {t.trace.context.clipped ? '较长的近期回答也已节选。' : ''}
+              </p>
             </>
           )}
           <h3>引用的记忆</h3>

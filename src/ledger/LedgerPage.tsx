@@ -65,6 +65,7 @@ import license from './fflate-license.txt?raw'
 import { MonthChart, CategoryBars } from './MonthChart'
 import type { PaymentHint } from './android-bridge'
 import { hintEntry, paymentState } from './paymentHints'
+import { ListenerRecovery } from './ListenerRecovery'
 import './ledger.css'
 
 export interface LedgerPageProps {
@@ -310,10 +311,12 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
     }
     window.addEventListener('ledger-updated', reload)
     window.addEventListener('ledger-notifications', visible)
+    window.addEventListener('mew-resume', visible)
     document.addEventListener('visibilitychange', visible)
     return () => {
       window.removeEventListener('ledger-updated', reload)
       window.removeEventListener('ledger-notifications', visible)
+      window.removeEventListener('mew-resume', visible)
       document.removeEventListener('visibilitychange', visible)
     }
   }, [refresh])
@@ -1321,6 +1324,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                       <dd>{missing} 条</dd>
                     </div>
                   </dl>
+                  <ListenerRecovery status={status} update={setStatus} />
                   <p>
                     {status.lastTime
                       ? '最近一次 · ' +
@@ -1334,34 +1338,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                   <p>
                     通知只显示“收到一条消息”时，无法判断是否付款。可检查微信的通知详情设置，也可以保留隐私设置，手动补记或导入账单。
                   </p>
-                  {!status.authorized && (
-                    <button
-                      type="button"
-                      className="ml-primary"
-                      onClick={() =>
-                        void run(async () => {
-                          await nativeLedger.openSettings()
-                        })
-                      }
-                    >
-                      去系统授权通知访问
-                    </button>
-                  )}
-                  {status.authorized && status.connected === false && (
-                    <button
-                      type="button"
-                      className="ml-primary"
-                      onClick={() =>
-                        void run(async () => {
-                          await nativeLedger.reconnect()
-                          await refresh()
-                          setFeedback('已请求系统重新连接')
-                        })
-                      }
-                    >
-                      重新连接监听服务
-                    </button>
-                  )}
+
                   <button
                     type="button"
                     className="ml-link"
@@ -1410,7 +1387,6 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                     onClick={() =>
                       void run(async () => {
                         await nativeLedger.openSettings()
-                        close()
                       })
                     }
                   >

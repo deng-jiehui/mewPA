@@ -1,6 +1,8 @@
 package cn.mewpa.mobile;
 
+import android.app.ActivityManager;
 import android.app.NotificationManager;
+import android.os.Build;
 import android.content.ComponentName;
 import android.content.ContentValues;
 import android.content.Context;
@@ -63,8 +65,22 @@ final class ReceiptQueue extends SQLiteOpenHelper {
     }
 
     boolean authorized() {
-        NotificationManager nm = app.getSystemService(NotificationManager.class);
-        return nm != null && nm.isNotificationListenerAccessGranted(new ComponentName(app, PaymentListener.class));
+        try {
+            NotificationManager nm = app.getSystemService(NotificationManager.class);
+            return nm != null && nm.isNotificationListenerAccessGranted(new ComponentName(app, PaymentListener.class));
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    private boolean backgroundRestricted() {
+        if (Build.VERSION.SDK_INT < 28) return false;
+        try {
+            ActivityManager manager = app.getSystemService(ActivityManager.class);
+            return manager != null && manager.isBackgroundRestricted();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     long enabledAt() {
@@ -151,8 +167,13 @@ final class ReceiptQueue extends SQLiteOpenHelper {
                 }
             }
         }
-        return new JSONObject().put("enabled", enabled).put("authorized", authorized())
-                .put("connected", PaymentListener.connected()).put("pending", count("receipts"))
+        boolean granted = authorized();
+        boolean oppo = "OPPO".equalsIgnoreCase(Build.MANUFACTURER) || "OPPO".equalsIgnoreCase(Build.BRAND);
+        String listener = enabled && granted ? PaymentListener.phase() : "idle";
+        return new JSONObject().put("enabled", enabled).put("authorized", granted)
+                .put("connected", "connected".equals(listener)).put("listener", listener)
+                .put("oppo", oppo).put("backgroundRestricted", backgroundRestricted())
+                .put("pending", count("receipts"))
                 .put("hintCount", enabled ? count("hints") : 0).put("hints", hints)
                 .put("wechatMasked", enabled && preferences.getBoolean("masked_wechat", false))
                 .put("alipayMasked", enabled && preferences.getBoolean("masked_alipay", false))

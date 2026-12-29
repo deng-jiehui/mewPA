@@ -1,9 +1,10 @@
-import { type Turn, type Memory, type Mode, type Vault, uid, emptyTrace } from './state'
+import { type Turn, type Memory, type Mode, type Vault, type Chat, uid, emptyTrace } from './state'
 import { current, rankMemories, learn, detectNote, blocked } from './memory'
 import { choose, topicFor } from './routines'
 import { webSearch, avoidsWeb, planQueries } from './search'
 import { searchConversation } from './chatSearch'
 import { subjectOf, weatherIntent, needsCity } from './publicTopics'
+import { appendTurn, audienceFor, combineChat, attachmentReference, missingAnswer } from './context'
 import { askFiles, askModel } from './model'
 import { excerpts, filePrompt, type ChatFile } from './chatFiles'
 import { deviceAction } from '../actions/device'
@@ -22,6 +23,8 @@ export interface Session extends RelayOptions {
   temporary?: boolean
   now?: number
   chat?: string
+  liveChat?: Chat
+  voiceInput?: boolean
   ledger: (text: string, date: Date) => Promise<string | null>
   modelKey?: string
   searchKey?: string
@@ -51,6 +54,7 @@ export function isPrivateQuery(text: string) {
 export function stateLabel(t: Turn) {
   return {
     device: '本机处理',
+    recall: '会话回顾',
     extract: '联网摘录',
     model: '模型回答',
     grounded: '联网回答',
@@ -138,7 +142,16 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
         endpoint: session.relay.endpoint,
       }
     : v.settings
+  const sameChat = combineChat(
+    session.chat,
+    v.chats.find((c) => c.id === session.chat),
+    session.liveChat,
+    temp || !setup.history,
+    question,
+  )
   const turn: Turn = {
+    ...(temp ? { temporary: true } : {}),
+    ...(session.voiceInput ? { modality: 'voice' as const } : {}),
     id: uid(),
     at: now,
     question,
@@ -176,11 +189,13 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     session.step?.(data.some((f) => f.partial) ? '正在分析文件节选' : '正在分析文件')
     let answer: string
     try {
-      answer = await askFiles(setup, session, question, data)
+      trace.audience = await audienceFor(setup, session.relay)
+      answer = await askFiles(setup, session, question, data, sameChat, trace)
     } catch (error) {
       if (session.signal?.aborted) throw error
       throw Error(session.relay ? relayMessage(error) : '文件分析失败，请检查模型连接后重试。')
     }
+    turn.modality = 'file'
     turn.files = session.files
     trace.method = 'model'
     return finish(answer, { private: true })
@@ -197,7 +212,14 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     const receipt = !!session.receipt
     let text: string
     try {
-      text = await askPictures(setup, session, { images: session.pictures, text: question, receipt })
+      let prompt = question
+      if (!receipt) {
+        trace.audience = await audienceFor(setup, session.relay)
+        turn.modality = 'image'
+        const { visionQuestion } = await import('./contextPlan')
+        prompt = visionQuestion(question, sameChat, trace.audience, session.relay, trace)
+      }
+      text = await askPictures(setup, session, { images: session.pictures, text: prompt, receipt })
     } catch (e) {
       if (session.signal?.aborted) throw e
       throw Error(
@@ -209,6 +231,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     turn.pictures = session.pictures
     trace.method = 'model'
     if (receipt) {
+      delete turn.modality
       try {
         const state = await session.ledgerState?.()
         if (!state) throw Error()
@@ -271,7 +294,36 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       private: true,
     })
   const note = detectNote(question)
-  if (!note?.explicit && historyAsk.test(question)) {
+  if (
+    !note?.explicit &&
+    !temp &&
+    setup.memory &&
+    /照片|图片|图里|张图|截图|语音|音频|录音|转写|文档|文件|附件|表格|PDF/i.test(question)
+  ) {
+    const { recallMedia, mediaNames } = await import('./mediaMemory')
+    const recall = recallMedia(v, question, now)
+    if (recall && (recall.items.length || /保存|记忆里|记住的/.test(question))) {
+      trace.notes = recall.items.map((m) => m.id)
+      return finish(
+        recall.items.length
+          ? '已保存的' +
+              mediaNames[recall.kind] +
+              '记忆：\n' +
+              recall.items.map((m) => '· ' + (m.media?.transcript || m.text)).join('\n')
+          : '本机没有找到已保存的' + mediaNames[recall.kind] + '记忆。',
+        { action: 'memory', private: true },
+      )
+    }
+  }
+  const inThread =
+    !!sameChat?.turns.length &&
+    setup.useModel &&
+    mode !== 'local' &&
+    !avoidsWeb(question) &&
+    /本(?:次)?(?:对话|轮|会话)|刚才|前面|上(?:一|两|几)(?:轮|句|条|次提问)|开头|最初|开始时|刚刚|这次对话|earlier (?:in|you)|our (?:last|first)/i.test(
+      question,
+    )
+  if (!note?.explicit && !inThread && historyAsk.test(question)) {
     if (temp || !setup.history) return finish('当前模式不读取历史对话。', { private: true })
     const candidates = v.chats.flatMap((c) =>
       c.turns.filter(
@@ -295,7 +347,13 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       { action: 'history', private: true },
     )
   }
-  if (!note && memoryAsk.test(question)) {
+  const hasEphemeralContext =
+    (temp || !setup.history) &&
+    !!sameChat?.turns.length &&
+    setup.useModel &&
+    mode !== 'local' &&
+    !avoidsWeb(question)
+  if (!note && !inThread && !hasEphemeralContext && memoryAsk.test(question)) {
     const notes = temp ? [] : quickRecall(v, question, now)
     trace.notes = notes.map((m) => m.id)
     if (temp || !setup.memory) return finish('当前模式不读取长期记忆。', { private: true })
@@ -331,8 +389,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     )
   // 后续问题只引用当前会话刚使用的公开证据，不把聊天或个人记忆拿去扩写搜索词。
   if (follow && !/(?:重新|再次|再去)(?:联网|搜索|查询)/.test(question)) {
-    const last =
-      !temp && setup.history ? v.chats.find((c) => c.id === session.chat)?.turns.at(-1) : undefined
+    const last = sameChat?.turns.at(-1)
     if (!last?.evidence.length)
       return finish('当前对话没有可继续核对的来源，请先搜索公开问题。', { private: true })
     const i = numbered ? Number(numbered[1] || numbered[2]) - 1 : -1
@@ -443,22 +500,39 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
   if (modelAllowed) {
     session.step?.('正在组织回答')
     try {
-      const previous =
-        temp || !setup.history ? [] : (v.chats.find((c) => c.id === session.chat)?.turns ?? [])
+      trace.audience = await audienceFor(setup, session.relay)
+      const link = web
+        ? undefined
+        : attachmentReference(sameChat, question, trace.audience, session.relay)
       const answer = await askModel(
         setup,
         session,
         question,
-        previous,
+        sameChat,
         memoryForModel,
         rules,
         turn.evidence,
         date.toLocaleDateString('zh-CN'),
+        trace,
+        link,
       )
+      if (link) {
+        turn.mediaReference = link
+        if (missingAnswer(answer)) {
+          trace.method = 'recall'
+          return finish(
+            '本次模型未给出有效信息。以下是先前' +
+              { image: '图片描述', file: '文件摘要', voice: '语音转写' }[link.kind] +
+              '中的原文节选，未重新读取原件：\n' +
+              link.text,
+            { private: true },
+          )
+        }
+      }
       trace.method = web ? 'grounded' : 'model'
       trace.notes = memoryForModel.map((n) => n.id)
       trace.applied = rules.map((r) => r.id)
-      return finish(answer)
+      return finish(answer, { private: !!link })
     } catch (error) {
       if (session.signal?.aborted) throw error
       if (session.relay && !web)
@@ -496,16 +570,20 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
 
 export function commitResult(state: Vault, chatId: string, result: Result) {
   const { turn, write, volatile } = result
-  if (turn.task || turn.pictures || turn.files) return
+  if (turn.task || turn.pictures || turn.files || turn.mediaReference || turn.temporary) return
   if (write) {
     if (!state.settings.memory) throw Error('记忆已关闭，未写入')
-    const m = learn(state, write, turn.at, 'chat', { sourceTurn: turn.id })
+    const m = learn(state, write, turn.at, 'chat', {
+      sourceTurn: turn.id,
+      ...(turn.modality === 'voice'
+        ? { media: { kind: 'voice' as const, count: 1, transcript: write } }
+        : {}),
+    })
     turn.trace.notes = [m.id]
   }
   if (volatile || !state.settings.history) return
   const chat = state.chats.find((c) => c.id === chatId) ?? { id: chatId, at: turn.at, turns: [] }
   if (chat.turns.some((t) => t.id === turn.id)) return
-  chat.at = turn.at
-  chat.turns = [...chat.turns, turn].slice(-120)
+  appendTurn(chat, turn)
   state.chats = [chat, ...state.chats.filter((c) => c.id !== chat.id)].slice(0, 100)
 }

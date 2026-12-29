@@ -15,7 +15,17 @@
 
 ## 微信付款码被扫后没有入账
 
-先打开「月簿 → 支付通知记账」，分别查看系统授权和监听服务。若已授权但未连接，可点「重新连接监听服务」。确认服务正在监听后，查看系统通知实际提供的信息。
+先打开「月簿 → 支付通知记账」，分别查看系统授权和监听服务。系统允许访问通知后，还要等到系统确实连接到监听组件。只有回调到达才显示「已连接」。参考 [Android 通知监听服务](https://developer.android.com/reference/android/service/notification/NotificationListenerService)。
+
+1. 「已授权」但「未连接」时，点「重新连接监听服务」。在当前面板等待约 6 秒即可看到状态变化，返回应用时也会检查。
+2. 若超时，点「修复监听组件」。这会重新登记 mewPA 的通知监听组件，保留账本及待处理记录。若系统撤销了通知使用权，请重新开启。
+3. 仍未连接时，点「重新授权通知使用权」。在系统里找到 mewPA，先关闭再开启通知使用权，然后返回月簿查看结果。
+4. OPPO 用户可点「打开 mewPA 应用信息」，也可以在系统设置搜索「应用耗电管理」，检查是否允许后台活动。若系统提供自启动选项，也请核对。菜单名称因系统版本而异。参考 [OPPO 后台活动设置](https://support.oppo.com/en/answer/?aid=2167255)。
+5. 只有回到「已连接」后才可能收到新通知。此前漏记的交易请手动补录或导入账单。无需额外付款来测试。
+
+安卓应用不再设置禁止截图的窗口标志。分享截图前请遮挡账目信息、私人对话、设备配对卡和密钥。
+
+确认监听已连接后，再查看系统通知实际提供的信息。
 
 | 通知内容 | 月簿的处理 |
 | --- | --- |
@@ -63,7 +73,7 @@ npx tsx --test tests/ledger*.test.ts
 pwsh -File .\android\build.ps1 -Jdk 'JDK 17 安装目录'
 ```
 
-Windows 独立脚本只下载并校验指定版本的公开工具。使用 Google Maven 的 AAPT2 8.12.0-13700139、D8 8.12.30、apksig 8.12.0，以及只用作编译类库的 Robolectric Android 15。参考 [AAPT2](https://developer.android.com/tools/aapt2)、[D8](https://developer.android.com/tools/d8) 和 [APK 签名](https://developer.android.com/tools/apksigner)。正常构建需要 Node.js 22.13+、PowerShell 7、JDK 17。缓存齐全后可追加 `-Offline`。输出 `android/release/mewPA-1.4-debug.apk`，应用标识为 `cn.mewpa.mobile`，最低 Android 8.1 和较新的系统 WebView。调试签名只保存在构建机临时工具缓存，升级安装须使用同一签名。正式发布请使用自管签名。
+Windows 独立脚本只下载并校验指定版本的公开工具。使用 Google Maven 的 AAPT2 8.12.0-13700139、D8 8.12.30、apksig 8.12.0，以及只用作编译类库的 Robolectric Android 15。参考 [AAPT2](https://developer.android.com/tools/aapt2)、[D8](https://developer.android.com/tools/d8) 和 [APK 签名](https://developer.android.com/tools/apksigner)。正常构建需要 Node.js 22.13+、PowerShell 7、JDK 17。缓存齐全后可追加 `-Offline`。输出 `android/release/mewPA-1.5-debug.apk`，应用标识为 `cn.mewpa.mobile`，最低 Android 8.1 和较新的系统 WebView。调试签名只保存在构建机临时工具缓存，升级安装须使用同一签名。正式发布请使用自管签名。
 
 标准 Android 工程位于 `android/`，面向 Android 15。已有 SDK 35、JDK 17、Gradle 8.13 时，可在网页构建后进入 `android/` 执行 `gradle :app:assembleDebug`。独立打包和 Android Gradle 插件使用不同签名来源，切换版本前请先备份数据。
 

@@ -6,6 +6,9 @@ export type NativeStatus = {
   enabled: boolean
   pending: number
   connected?: boolean
+  listener?: 'idle' | 'waiting' | 'connected' | 'failed' | 'timeout'
+  oppo?: boolean
+  backgroundRestricted?: boolean
   hints?: PaymentHint[]
   hintCount?: number
   wechatMasked?: boolean
@@ -122,6 +125,8 @@ export const nativeLedger = Object.freeze({
   openSettings: () => call<boolean>('openSettings'),
   dismissHint: (id: string) => call<boolean>('dismissHint', { id }),
   reconnect: () => call<boolean>('reconnectListener'),
+  repair: () => call<boolean>('repairListener'),
+  appSettings: () => call<boolean>('listenerAppSettings'),
   openWeChat: () => call<boolean>('wechatNotifications'),
   list: () => call<NativeReceipt[]>('list'),
   ack: (ids: string[]) => call<boolean>('ack', { ids }),

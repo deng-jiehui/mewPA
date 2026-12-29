@@ -32,6 +32,7 @@ interface Props extends Screen {
   keys: Keys
   saveKeys: (s: Keys) => void
   close: () => void
+  clearSession: () => void
   reset: () => Promise<void>
 }
 export function Settings({
@@ -41,6 +42,7 @@ export function Settings({
   keys,
   saveKeys,
   close,
+  clearSession,
   reset,
   relay,
   pairingState,
@@ -90,6 +92,7 @@ export function Settings({
             modelKey: clean.useModel ? secret.modelKey.trim() : '',
             searchKey: clean.search === 'tavily' ? secret.searchKey.trim() : '',
           })
+        if (clean.history !== v.settings.history) clearSession()
         toast('已更新设置')
         close()
       }
@@ -191,9 +194,8 @@ export function Settings({
                   onChange={(allowRecallToModel) => set({ allowRecallToModel })}
                 />
                 <p className="fine">
-                  开启后，当前问题和最多 3
-                  轮普通模型对话会发往你的服务。联网回答会附上网页摘录。请使用支持浏览器跨域的可信 HTTPS
-                  接口。服务商可能计费。
+                  开启后，当前问题及本会话的近期问答、早期摘要和相关片段会发给模型。联网回答会附上本轮网页摘录。请使用可信的
+                  HTTPS 接口。服务商可能计费。
                 </p>
                 <button className="soft-btn" disabled={testing} onClick={test}>
                   {testing ? '连接中…' : '发送一条测试消息'}
@@ -286,7 +288,7 @@ export function Settings({
         <div className="panel">
           <Toggle
             label="保留对话记录"
-            hint="本机最多保留 100 个会话，每个最近 120 轮。账单回答不写入聊天记录。"
+            hint="本机保留最近 100 个会话，每个显示最近 120 轮，更早内容按重要性压缩。关闭后仅在当前会话临时衔接。"
             checked={form.history}
             onChange={(history) => set({ history })}
           />
@@ -306,7 +308,7 @@ export function Settings({
         <div className="panel guide">
           <h3>
             <ShieldCheck size={17} />
-            mewPA · 1.4 预览版
+            mewPA · 1.5 预览版
           </h3>
           <p>
             {nativeLedger.available
@@ -347,6 +349,7 @@ export function Settings({
                   s.chats = []
                 })
               ) {
+                clearSession()
                 toast('对话已清空')
                 close()
               }

@@ -1,7 +1,12 @@
+import { mediaNames } from '../core/mediaMemory'
+import { condense } from '../core/context'
 import { availableEncoder } from '../core/semantic'
 import { useState, useEffect, useMemo } from 'react'
 import {
   Bookmark,
+  Mic,
+  FileText,
+  Image as Picture,
   Plus,
   Search,
   Clock3,
@@ -17,7 +22,7 @@ import {
   Pin,
   Link2,
 } from 'lucide-react'
-import { current, forget, learn, links, rollback, timeline, rankMemories } from '../core/memory'
+import { blocked, current, forget, learn, links, rollback, timeline, rankMemories } from '../core/memory'
 import { adapt, forgetRoutine, habits, supports, topics, undoRoutine } from '../core/routines'
 import type { Habit, Memory, NoteType, Routine, Topic } from '../core/state'
 import { Empty, Sheet, Toggle, when, type Screen } from './kit'
@@ -31,11 +36,12 @@ const stages = {
   superseded: '被替代',
   reverted: '已回退',
 }
-type Filter = NoteType | 'all' | 'expired' | 'history'
+type Filter = NoteType | 'all' | 'expired' | 'history' | 'media'
 type LibraryItem = (Memory & { item: 'note' }) | (Routine & { item: 'routine' })
 const labels: Record<Filter, string> = {
   all: '全部',
   preference: '偏好',
+  media: '图文与语音',
   profile: '个人信息',
   goal: '目标',
   fact: '事项',
@@ -57,10 +63,20 @@ export function libraryItems(
       ? v.memories.filter((m) => !m.ended && m.until !== undefined && m.until <= now)
       : current(v, now)
   for (const note of notes) {
-    if (filter !== 'all' && filter !== 'expired' && filter !== note.type) continue
+    if (
+      filter === 'media' ? !note.media : filter !== 'all' && filter !== 'expired' && filter !== note.type
+    )
+      continue
     if (
       word &&
-      !(note.text + ' ' + types[note.type]).toLowerCase().includes(word) &&
+      !(
+        note.text +
+        ' ' +
+        types[note.type] +
+        (note.media ? ' ' + mediaNames[note.media.kind] + ' ' + (note.media.transcript ?? '') : '')
+      )
+        .toLowerCase()
+        .includes(word) &&
       !relatedIds.includes(note.id)
     )
       continue
@@ -118,7 +134,7 @@ export function Memories({ v, change, toast }: Screen) {
     setDetail(undefined)
     setRemove(false)
     setEdit(item ?? 'new')
-    setText(item?.text ?? '')
+    setText(item?.media?.transcript ?? item?.text ?? '')
     setKind(item?.type ?? 'fact')
     setUntil(
       item?.until
@@ -132,7 +148,10 @@ export function Memories({ v, change, toast }: Screen) {
     const expires = until ? new Date(until + 'T23:59:59').getTime() : undefined
     if (
       await change((s) => {
-        learn(s, text, Date.now(), 'manual', {
+        const voice = edit && edit !== 'new' && edit.media?.kind === 'voice' ? edit.media : undefined
+        if (voice && (text.length > 3000 || blocked(text))) throw Error('请核对转写长度并移除敏感信息。')
+        learn(s, voice ? condense(text, 320) : text, Date.now(), 'manual', {
+          media: voice ? { ...voice, transcript: text.trim() } : undefined,
           type: kind,
           until: expires,
           replace: edit && edit !== 'new' ? edit.id : undefined,
@@ -230,7 +249,11 @@ export function Memories({ v, change, toast }: Screen) {
         <div className="panel library-rows">
           {items.map((item) => {
             const isNote = item.item === 'note'
-            const mark = isNote ? types[item.type] : topics[item.topic] + ' · ' + stages[item.stage]
+            const mark = isNote
+              ? item.media
+                ? mediaNames[item.media.kind] + '记忆'
+                : types[item.type]
+              : topics[item.topic] + ' · ' + stages[item.stage]
             const text = isNote ? item.text : habits[item.rule].label
             const secondary = isNote
               ? origins[item.source] + (item.until ? ' · ' + when(item.until) + ' 到期' : '')
@@ -251,11 +274,27 @@ export function Memories({ v, change, toast }: Screen) {
                     'library-symbol' + (!isNote || item.type === 'preference' ? ' preference' : '')
                   }
                 >
-                  {isNote ? item.pinned ? <Pin /> : <Bookmark /> : <Flower2 />}
+                  {isNote && item.media?.thumbnails?.length ? (
+                    <img className="memory-preview" src={item.media.thumbnails[0]} alt="图片记忆" />
+                  ) : isNote ? (
+                    item.pinned ? (
+                      <Pin />
+                    ) : item.media?.kind === 'voice' ? (
+                      <Mic />
+                    ) : item.media?.kind === 'file' ? (
+                      <FileText />
+                    ) : item.media?.kind === 'image' ? (
+                      <Picture />
+                    ) : (
+                      <Bookmark />
+                    )
+                  ) : (
+                    <Flower2 />
+                  )}
                 </span>
                 <span className="library-copy">
                   <small>{mark}</small>
-                  <b>{text}</b>
+                  <b className={isNote && item.media ? 'media-summary' : undefined}>{text}</b>
                   <small>{secondary}</small>
                   {!isNote && item.stage === 'trial' && (
                     <span className="rule-progress">
@@ -340,7 +379,7 @@ export function Memories({ v, change, toast }: Screen) {
             <textarea
               placeholder="例如，我喜欢喝无糖拿铁"
               value={text}
-              maxLength={320}
+              maxLength={edit !== 'new' && edit.media?.kind === 'voice' ? 3000 : 320}
               onChange={(e) => setText(e.target.value)}
             />
           </label>
@@ -362,7 +401,15 @@ export function Memories({ v, change, toast }: Screen) {
       )}
       {found && (
         <Sheet title="记忆详情" onClose={() => setDetail(undefined)}>
-          <p className="note-body">{found.text}</p>
+          {found.media && <h3>{mediaNames[found.media.kind]}记忆</h3>}
+          {!!found.media?.thumbnails?.length && (
+            <div className="memo-gallery memo-full">
+              {found.media.thumbnails.map((thumb, i) => (
+                <img key={i} src={thumb} alt={'已保存的图片 ' + (i + 1)} />
+              ))}
+            </div>
+          )}
+          <p className="note-body memo-transcript">{found.media?.transcript ?? found.text}</p>
           <span className="meta">
             <Clock3 size={14} />
             {new Date(found.created).toLocaleString('zh-CN')} · {origins[found.source]}

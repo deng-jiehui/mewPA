@@ -1,4 +1,4 @@
-import { uid, type Vault, type Source, type Memory, type NoteType } from './state'
+import { uid, type Vault, type Chat, type Source, type Memory, type NoteType } from './state'
 import { availableEncoder, similar } from './semantic'
 import { terms, similarity, fuse, bm25 } from './ranking'
 
@@ -82,6 +82,7 @@ export function learn(
     until?: number
     replace?: string
     sourceTurn?: string
+    media?: Memory['media']
     type?: NoteType
     pinned?: boolean
   } = {},
@@ -90,10 +91,15 @@ export function learn(
   if (!text || text.length > 320 || blocked(text) || directives.test(text) || negative.test(text))
     throw Error('请保存简短、非敏感的个人信息')
   if (opts.until !== undefined && opts.until <= now) throw Error('到期时间需要晚于现在')
-  const [slot, type] = classify(text)
+  const [detected, type] = classify(text)
+  const slot = opts.media ? '' : detected
   const live = current(state, now)
   const same = live.find((m) => normalize(m.text) === normalize(text))
-  if (same && !opts.replace) return same
+  if (same && !opts.replace) {
+    if (opts.media && same.sourceTurn !== opts.sourceTurn)
+      throw Error('已有同名记忆，请修改摘要以便区分。')
+    return same
+  }
   const prior = opts.replace
     ? live.find((m) => m.id === opts.replace)
     : live.find((m) => slot && m.slot === slot)
@@ -111,7 +117,8 @@ export function learn(
     created: now,
     source,
     until: opts.until,
-    sourceTurn: opts.sourceTurn,
+    sourceTurn: opts.sourceTurn ?? prior?.sourceTurn,
+    ...(opts.media || prior?.media ? { media: opts.media ?? prior?.media } : {}),
     pinned: opts.pinned ?? prior?.pinned ?? false,
   }
   state.memories.unshift(item)
@@ -131,22 +138,32 @@ export function rollback(state: Vault, id: string, now = Date.now()) {
     pinned: previous.pinned,
     type: previous.type,
     sourceTurn: previous.sourceTurn,
+    media: previous.media,
   })
 }
 export function forget(state: Vault, id: string) {
   const family = timeline(state, id)
   const ids = new Set(family.map((m) => m.id))
-  const sources = new Set(family.map((m) => m.sourceTurn).filter(Boolean))
   state.memories = state.memories.filter((m) => !ids.has(m.id))
-  // 同时清除来源和引用它的聊天片段，防止历史上下文绕过遗忘。
-  for (const c of state.chats)
-    c.turns = c.turns.filter(
-      (t) =>
-        !sources.has(t.id) &&
-        !t.trace.notes.some((k) => ids.has(k)) &&
-        !family.some((m) => [t.question, t.answer, t.suggestion || ''].some((s) => s.includes(m.text))),
-    )
-  state.chats = state.chats.filter((c) => c.turns.length)
+  state.chats = state.chats.map((chat) => withoutReferences(chat, family)).filter((c) => c.turns.length)
+}
+
+// 对持久记录、临时上下文与界面里的附件使用同一套遗忘规则。
+export function withoutReferences(chat: Chat, family: Memory[]): Chat {
+  const ids = new Set(family.map((m) => m.id))
+  const sources = new Set(family.flatMap((m) => (m.sourceTurn ? [m.sourceTurn] : [])))
+  const contains = (text: string) => family.some((m) => text.includes(m.text))
+  const turns = chat.turns.filter(
+    (t) =>
+      !sources.has(t.id) &&
+      !(t.mediaReference && sources.has(t.mediaReference.id)) &&
+      !t.trace.notes.some((id) => ids.has(id)) &&
+      !contains(t.question) &&
+      !contains(t.answer) &&
+      !contains(t.suggestion ?? ''),
+  )
+  const archive = chat.archive?.filter((t) => !sources.has(t.id) && !contains(t.q) && !contains(t.a))
+  return { ...chat, turns, archive }
 }
 const aliases: Record<string, RegExp> = {
   name: /名字|姓名|我是谁|怎么叫我|叫啥|我叫|称呼|name/i,

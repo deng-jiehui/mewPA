@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.Context;
+import android.content.ComponentName;
 import android.graphics.Color;
 import android.net.Uri;
 import android.speech.RecognizerIntent;
@@ -70,7 +72,6 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         queue = ReceiptQueue.get(this);
         browser = new WebView(this);
@@ -114,7 +115,7 @@ public final class MainActivity extends Activity {
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.4");
+        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.5");
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
         WebView.setWebContentsDebuggingEnabled(false);
         browser.setWebViewClient(new WebViewClient() {
@@ -327,19 +328,24 @@ public final class MainActivity extends Activity {
                 } catch (RuntimeException unavailable) {
                     reply(id, null, "请在系统设置中查看微信的通知权限");
                 }
-            } else if (method.equals("reconnectListener")) {
-                if (!queue.authorized() || queue.enabledAt() <= 0L) {
-                    reply(id, null, "请先开启采集并授予通知访问权限");
-                    return;
-                }
-                try {
-                    if (!PaymentListener.connected()) {
-                        android.service.notification.NotificationListenerService.requestRebind(
-                                new android.content.ComponentName(this, PaymentListener.class));
+            } else if (method.equals("reconnectListener") || method.equals("repairListener")) {
+                boolean repair = method.equals("repairListener");
+                Context app = getApplicationContext();
+                ReceiptQueue.IO.execute(() -> {
+                    try {
+                        PaymentListener.ensure(app, true, repair);
+                        reply(id, true, null);
+                    } catch (RuntimeException ignored) {
+                        reply(id, null, "系统未接受连接请求，请检查通知使用权");
                     }
+                });
+            } else if (method.equals("listenerAppSettings")) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", getPackageName(), null)));
                     reply(id, true, null);
                 } catch (RuntimeException unavailable) {
-                    reply(id, null, "请在通知访问设置中重新授权");
+                    reply(id, null, "请长按 mewPA 图标，打开应用信息中的耗电管理");
                 }
             } else if (method.equals("openSettings")) {
                 boolean opened = openSettings();
@@ -367,6 +373,8 @@ public final class MainActivity extends Activity {
         ReceiptQueue.IO.execute(() -> {
             try {
                 queue.setEnabled(enable);
+                if (enable) PaymentListener.ensure(getApplicationContext(), false, false);
+                else PaymentListener.clearAttempt();
                 JSONObject state = queue.status();
                 if (enable && !state.getBoolean("authorized")) {
                     runOnUiThread(() -> { if (!isDestroyed()) openSettings(); });
@@ -379,6 +387,14 @@ public final class MainActivity extends Activity {
     }
 
     private boolean openSettings() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                String listener = new ComponentName(this, PaymentListener.class).flattenToString();
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                        .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listener));
+                return true;
+            } catch (RuntimeException ignored) { /* 厂商系统可能只提供通知使用权总表。 */ }
+        }
         try {
             startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
             return true;
@@ -562,6 +578,8 @@ public final class MainActivity extends Activity {
         super.onResume();
         active = new WeakReference<>(this);
         browser.onResume();
+        Context app = getApplicationContext();
+        ReceiptQueue.IO.execute(() -> PaymentListener.ensure(app, false, false));
         if (WebPolicy.isPage(browser.getUrl())) {
             browser.evaluateJavascript("window.dispatchEvent(new Event('mew-resume'))", null);
         }

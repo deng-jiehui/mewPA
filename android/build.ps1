@@ -62,11 +62,13 @@ try {
     Assert-BuildExit
 } finally { Pop-Location }
 $source = 'android/app/src/main/java/cn/mewpa/mobile'
-& $javac --release 8 -encoding UTF-8 -d "$work/tests" "$source/PaymentParser.java" "$source/WebPolicy.java" 'android/app/src/test/java/cn/mewpa/mobile/PaymentParserTest.java' 'android/app/src/test/java/cn/mewpa/mobile/WebPolicyTest.java'
+& $javac --release 8 -encoding UTF-8 -d "$work/tests" "$source/PaymentParser.java" "$source/WebPolicy.java" "$source/ListenerHealth.java" 'android/app/src/test/java/cn/mewpa/mobile/ListenerHealthTest.java' 'android/app/src/test/java/cn/mewpa/mobile/PaymentParserTest.java' 'android/app/src/test/java/cn/mewpa/mobile/WebPolicyTest.java'
 Assert-BuildExit
 & $java '-Dfile.encoding=UTF-8' -cp "$work/tests" cn.mewpa.mobile.PaymentParserTest
 Assert-BuildExit
 & $java '-Dfile.encoding=UTF-8' -cp "$work/tests" cn.mewpa.mobile.WebPolicyTest
+Assert-BuildExit
+& $java '-Dfile.encoding=UTF-8' -cp "$work/tests" cn.mewpa.mobile.ListenerHealthTest
 Assert-BuildExit
 $files = Get-ChildItem -LiteralPath $source -File -Filter '*.java' | ForEach-Object FullName
 & $javac --release 8 -encoding UTF-8 -cp "$Cache/platform.jar" -d "$work/classes" @files
@@ -84,14 +86,14 @@ $null = [IO.Directory]::CreateDirectory("$work/res/mipmap-xxxhdpi")
 Copy-Item -LiteralPath 'dist/icons/icon-512.png' -Destination "$work/res/mipmap-xxxhdpi/ic_launcher.png"
 & "$work/aapt2.exe" compile --dir "$work/res" -o "$work/resources.zip"
 Assert-BuildExit
-& "$work/aapt2.exe" link -o "$work/basic.apk" --manifest "$work/AndroidManifest.xml" -I "$Cache/platform.jar" -A dist --min-sdk-version 27 --target-sdk-version 35 --version-code 5 --version-name 1.4 "$work/resources.zip"
+& "$work/aapt2.exe" link -o "$work/basic.apk" --manifest "$work/AndroidManifest.xml" -I "$Cache/platform.jar" -A dist --min-sdk-version 27 --target-sdk-version 35 --version-code 6 --version-name 1.5 "$work/resources.zip"
 Assert-BuildExit
 & node.exe android/tools/merge-apk.mjs "$work/basic.apk" "$work/dex.zip" "$work/unsigned.apk"
 Assert-BuildExit
 & $javac -encoding UTF-8 -cp "$Cache/apksig.jar" -d "$work/sign" android/tools/SignDebug.java
 Assert-BuildExit
 $null = [IO.Directory]::CreateDirectory((Join-Path $root 'android/release'))
-$apk = Join-Path $root 'android/release/mewPA-1.4-debug.apk'
+$apk = Join-Path $root 'android/release/mewPA-1.5-debug.apk'
 $oldPassword = $env:MEWPA_TEST_PASSWORD
 $oldAapt = $env:AAPT2
 try {
