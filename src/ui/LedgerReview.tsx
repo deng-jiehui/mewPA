@@ -28,7 +28,10 @@ export function useLedgerReview() {
     })
   }
   const sheet = review && (
-    <Sheet title="核对月簿" onClose={() => review.decide(false)}>
+    <Sheet
+      title={review.data.source === '账单文件' ? '核对账单文件' : '核对月簿'}
+      onClose={() => review.decide(false)}
+    >
       <div className="ledger-review">
         <div className="ledger-destination">
           <Wallet size={20} />

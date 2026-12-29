@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { unzipSync } from 'fflate'
 
-const apk = process.env.MEWPA_APK || 'android/release/mewPA-1.8-debug.apk'
+const apk = process.env.MEWPA_APK || 'android/release/mewPA-1.8.1-debug.apk'
 const aapt = process.env.AAPT2
 test('已签名的 Android 安装包包含实际应用全部静态资源，仅申请预期权限', () => {
   assert.ok(existsSync(apk), '请先构建 APK')
@@ -21,7 +21,7 @@ test('已签名的 Android 安装包包含实际应用全部静态资源，仅�
   const badge = spawnSync(aapt, ['dump', 'badging', apk], { encoding: 'utf8' })
   assert.equal(badge.status, 0, badge.stderr)
   assert.match(badge.stdout, /package: name='cn\.mewpa\.mobile'/)
-  assert.match(badge.stdout, /versionCode='9' versionName='1\.8'/)
+  assert.match(badge.stdout, /versionCode='10' versionName='1\.8\.1'/)
   assert.match(badge.stdout, /launchable-activity: name='cn\.mewpa\.mobile\.MainActivity'/)
   assert.match(badge.stdout, /uses-permission.*android\.permission\.INTERNET/)
   assert.match(badge.stdout, /uses-permission.*android\.permission\.CAMERA/)

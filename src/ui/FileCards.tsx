@@ -62,7 +62,9 @@ export function FileCards({ files, question, busy, remove, reuse }: Props) {
                 <b dir="auto">{f.name}</b>
                 <small>
                   {f.format.toUpperCase()} · {displaySize(f.size)} ·{' '}
-                  {f.text.length > limits[i] ? (
+                  {f.statement ? (
+                    <em>账单 · {f.statement.rows.length} 笔</em>
+                  ) : f.text.length > limits[i] ? (
                     <em>按问题节选</em>
                   ) : (
                     f.text.length.toLocaleString('zh-CN') + ' 字'
@@ -102,7 +104,7 @@ export function FileCards({ files, question, busy, remove, reuse }: Props) {
               </small>
             </div>
           </div>
-          {preview.partial && (
+          {!chosen.statement && preview.partial && (
             <div className="file-tabs">
               <button aria-pressed={!full} onClick={() => setFull(false)}>
                 {draft ? '本次发送' : '已发送节选'}
@@ -112,10 +114,14 @@ export function FileCards({ files, question, busy, remove, reuse }: Props) {
               </button>
             </div>
           )}
-          {preview.partial && <small>{draft ? '仅发送节选' : '已发送节选'}</small>}
-          {chosen.note && <small>{chosen.note}</small>}
+          {!chosen.statement && preview.partial && <small>{draft ? '仅发送节选' : '已发送节选'}</small>}
+          {chosen.statement ? (
+            <small>只发送确认的数据</small>
+          ) : (
+            chosen.note && <small>{chosen.note}</small>
+          )}
           <pre key={String(full)} className="file-text" tabIndex={0}>
-            {full ? chosen.text : preview.content}
+            {full || chosen.statement ? chosen.text : preview.content}
           </pre>
           <button className="primary" type="button" onClick={() => setIndex(undefined)}>
             完成

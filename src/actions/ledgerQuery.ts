@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { CATEGORIES, KINDS, SOURCES, localStamp, type Entry } from '../ledger/ledger'
+import type { ReadRow } from '../ledger/statement'
+import { CATEGORIES, KINDS, SOURCES, localStamp } from '../ledger/ledger'
 import { categoryOf } from '../ledger/engine'
 
 // 模型只能申请读取这组字段，不接收模型生成的账目、写操作、代码或任意查询表达式。
@@ -98,19 +99,19 @@ export function parseLedgerReply(raw: string, question: string) {
   return result
 }
 const money = (n: number) => '¥' + (n / 100).toFixed(2)
-function relevant(row: Entry, metric: LedgerQuery['metric']) {
+function relevant(row: ReadRow, metric: LedgerQuery['metric']) {
   if (metric === 'income' || metric === 'refund') return row.kind === metric
   return row.kind === 'expense' || (metric === 'net' && row.kind === 'refund')
 }
 
 // 只构造可直接展示、可逐字核对的快照。不要把 Entry 对象交给传输层。
-export function ledgerSnapshot(rows: Entry[], plan: LedgerQuery) {
+export function ledgerSnapshot(rows: ReadRow[], plan: LedgerQuery) {
   const { from, to, metric, group, source, category, merchant } = plan
   const scope = [from === to ? from : from + ' 至 ' + to, source && SOURCES[source], category, merchant]
     .filter(Boolean)
     .join(' · ')
   const groups = new Map<string, number>()
-  const items: Entry[] = []
+  const items: ReadRow[] = []
   let denominator = 0
   for (const r of rows) {
     if (r.pending || !relevant(r, metric)) continue

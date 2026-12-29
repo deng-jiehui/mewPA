@@ -31,7 +31,7 @@ export function decodeCSV(bytes: Uint8Array) {
 }
 
 // 支持引号中逗号、换行、转义双引号和末尾空字段。遇到破损引号整批停止。
-function splitCSV(text: string) {
+export function splitCSV(text: string) {
   const delimiter = /交易时间[ \t]*\t/.test(text) ? '\t' : ','
   const rows: SheetRow[] = []
   let row: string[] = [],
@@ -77,7 +77,7 @@ function splitCSV(text: string) {
   return rows
 }
 
-function header(cells: string[]) {
+export function header(cells: string[]) {
   const names = cells.map(field)
   const index = (...labels: string[]) => names.findIndex((n) => labels.includes(n))
   const map = {
@@ -101,7 +101,7 @@ function header(cells: string[]) {
   return { source: wx ? 'wechat' : 'alipay', map } as const
 }
 
-function interpret(
+export function interpret(
   type: string,
   direction: string,
   status: string,

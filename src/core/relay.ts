@@ -11,6 +11,7 @@ export type Invitation = { endpoint: string; invite: string }
 export const connection = z.object({
   voice: z.boolean().optional(),
   vision: z.boolean().optional(),
+  streaming: z.boolean().optional(),
   expiresAt: z.number().int().positive().max(8640000000000000).nullable(),
   model: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/),
 })
@@ -21,6 +22,7 @@ export type RelaySession = z.infer<typeof connection> & {
   transport: Fetcher
 }
 export interface RelayOptions {
+  onText?: (text: string) => void
   relay?: RelaySession
   signal?: AbortSignal
   fetcher?: Fetcher
@@ -81,12 +83,17 @@ export async function pairPhone(
     .parse(data)
   return { ...info, token, endpoint, since: Date.now(), transport }
 }
-type Action = 'transcribe' | 'vision' | 'status' | 'disconnect' | 'search' | 'chat/completions'
+type Action =
+  'stream' | 'transcribe' | 'vision' | 'status' | 'disconnect' | 'search' | 'chat/completions'
 export async function relayCall(session: RelayOptions, action: Action, body: unknown) {
   const r = session.relay
   if (!r || !tokenPattern.test(r.token)) throw new NetworkError(401, '请重新配对')
   checkBase(r.endpoint)
-  if (!['status', 'disconnect', 'search', 'chat/completions', 'transcribe', 'vision'].includes(action))
+  if (
+    !['status', 'disconnect', 'search', 'chat/completions', 'transcribe', 'vision', 'stream'].includes(
+      action,
+    )
+  )
     throw Error('服务操作无效')
   const data = await readJSON(
     r.transport,
@@ -99,13 +106,67 @@ export async function relayCall(session: RelayOptions, action: Action, body: unk
     session.signal,
     ['chat/completions', 'transcribe', 'vision'].includes(action)
       ? 55000
-      : action === 'search'
-        ? 26500
-        : 9000,
+      : action === 'stream'
+        ? 20000
+        : action === 'search'
+          ? 26500
+          : 9000,
   )
   const { connection: info } = z.object({ connection }).parse(data)
   if (info.model !== r.model || info.expiresAt !== r.expiresAt) throw Error('会话已更换')
   return data
+}
+const packet = z.object({
+  id: z.uuid(),
+  offset: z.number().int().min(0),
+  delta: z.string().max(18000),
+  done: z.boolean(),
+})
+export async function streamRelay(session: RelayOptions, task: { chat: object } | { vision: object }) {
+  const id = crypto.randomUUID()
+  const { signal } = session
+  signal?.throwIfAborted()
+  let stopped = false,
+    finished = false
+  const cancel = () => {
+    if (stopped || finished) return
+    stopped = true
+    void relayCall({ relay: session.relay }, 'stream', { op: 'stop', id }).catch(() => {})
+  }
+  signal?.addEventListener('abort', cancel, { once: true })
+  try {
+    let answer = ''
+    let next: object = { op: 'start', id, ...task }
+    for (;;) {
+      signal?.throwIfAborted()
+      const data = await relayCall(session, 'stream', next)
+      signal?.throwIfAborted()
+      const chunk = packet.parse(data)
+      if (
+        chunk.id !== id ||
+        chunk.offset !== answer.length ||
+        answer.length + chunk.delta.length > 18000
+      )
+        throw Error('回答片段不连续')
+      if (chunk.delta) {
+        answer += chunk.delta
+        if (/<\/?think>/i.test(answer)) throw Error('模型返回内容无效')
+        session.onText?.(answer)
+      }
+      if (chunk.done) {
+        finished = true
+        if (!answer.trim()) throw Error('未收到完整正文')
+        return answer.trim()
+      }
+      next = { op: 'read', id, offset: answer.length }
+    }
+  } catch (e) {
+    cancel()
+    signal?.throwIfAborted()
+    throw e
+  } finally {
+    signal?.removeEventListener('abort', cancel)
+  }
 }
 export function relayMessage(e: unknown) {
   if (e instanceof NetworkError) {

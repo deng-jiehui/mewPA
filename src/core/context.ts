@@ -1,3 +1,4 @@
+import { emptyTrace } from './state'
 import { blocked } from './memory'
 import { retain, retainedFor } from './archive'
 import { bm25, terms } from './ranking'
@@ -188,7 +189,7 @@ export function historyFor(
 
 // 在当前页面维护一份内存上下文。附件只带上用户问题和模型对其的文字说明，永不携带二进制或文件正文。
 export function rememberInChat(chat: Chat, turn: Turn, volatile: boolean) {
-  if (turn.task || turn.action || turn.trace.notes.length) return
+  if (turn.trace.financial || turn.task || turn.action || turn.trace.notes.length) return
   if (turn.modality === 'image' || turn.modality === 'file') {
     const safe: Turn = {
       evidence: [],
@@ -203,6 +204,35 @@ export function rememberInChat(chat: Chat, turn: Turn, volatile: boolean) {
     }
     if (eligible(safe)) appendTurn(chat, safe)
   } else if (volatile && eligible(turn)) appendTurn(chat, turn)
+}
+// 只把已经交给同一模型的普通对话衔接到当前页面。明确标注中断，不能冒充完整答复。
+export function rememberInterrupted(
+  chat: Chat,
+  partial: {
+    id: string
+    at: number
+    question: string
+    answer: string
+    audience: string
+    paired: boolean
+  },
+) {
+  const turn: Turn = {
+    id: partial.id,
+    at: partial.at,
+    topic: 'chat',
+    question: partial.question,
+    interrupted: 'stopped',
+    evidence: [],
+    answer: partial.answer ? '[回答中断，以下内容未完成]\n' + partial.answer : '[回答中断，尚未作答]',
+    trace: {
+      ...emptyTrace(partial.at),
+      method: 'model',
+      audience: partial.audience,
+      paired: partial.paired,
+    },
+  }
+  if (eligible(turn)) appendTurn(chat, turn)
 }
 function linkedMedia(q: string) {
   if (/图片|图中|图里|照片|拍的|截图|那张|这张|上张|那幅|图上|相片|photo|picture|image/i.test(q))
@@ -234,7 +264,9 @@ export function combineChat(
   if (!active) return transient ? undefined : persisted
   const media = (kind: Turn['modality']) => kind === 'image' || kind === 'file'
   const include = (t: Turn) =>
-    media(t.modality) ? relevantMedia(t.question + t.answer, question, t.modality) : transient
+    media(t.modality)
+      ? relevantMedia(t.question + t.answer, question, t.modality)
+      : transient || !!t.interrupted
   const base = transient ? undefined : persisted
   return {
     id: active.id,

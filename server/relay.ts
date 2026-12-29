@@ -8,12 +8,15 @@ import { planQueries, webSearch } from '../src/core/search'
 import { visionPayload, visionSchema } from '../src/core/multimodal'
 import { decodePCM } from './voice/recognize'
 import { DeviceAccess, type Grant } from './access'
+import { Generations } from './generations'
+import { streamCompletion } from '../src/core/stream'
 
 export interface RelayOptions {
   model: string
   upstream: string
   apiKey: string
   vision?: boolean
+  streaming?: boolean
   transcribe?: (samples: Float32Array, signal: AbortSignal) => Promise<string>
   accounts: Grant[]
   origins: string[]
@@ -42,27 +45,35 @@ const publicSources = new Set([
   'api.spaceflightnewsapi.net',
   'www.chinanews.com.cn',
 ])
-const chatSchema = z
-  .strictObject({
-    model: z.string().min(1).max(120),
-    stream: z.literal(false),
-    max_tokens: z.number().int().min(1).max(2304),
-    messages: z
-      .array(
-        z.strictObject({
-          role: z.enum(['system', 'user', 'assistant']),
-          content: z.string().min(1).max(16000),
-        }),
-      )
-      .min(1)
-      .max(10),
-  })
-  .refine(
-    (d) =>
-      d.messages.at(-1)?.role === 'user' &&
-      d.messages.every((m, i) => i === 0 || m.role !== 'system') &&
-      d.messages.reduce((n, m) => n + m.content.length, 0) <= 22000,
-  )
+const chatPayload = (stream: boolean) =>
+  z
+    .strictObject({
+      model: z.string().min(1).max(120),
+      stream: z.literal(stream),
+      max_tokens: z.number().int().min(1).max(2304),
+      messages: z
+        .array(
+          z.strictObject({
+            role: z.enum(['system', 'user', 'assistant']),
+            content: z.string().min(1).max(16000),
+          }),
+        )
+        .min(1)
+        .max(10),
+    })
+    .refine(
+      (d) =>
+        d.messages.at(-1)?.role === 'user' &&
+        d.messages.every((m, i) => i === 0 || m.role !== 'system') &&
+        d.messages.reduce((n, m) => n + m.content.length, 0) <= 22000,
+    )
+const chatSchema = chatPayload(false)
+const streamRequest = z.union([
+  z.strictObject({ op: z.literal('start'), id: z.uuid(), chat: chatPayload(true) }),
+  z.strictObject({ op: z.literal('start'), id: z.uuid(), vision: visionSchema }),
+  z.strictObject({ op: z.literal('read'), id: z.uuid(), offset: z.number().int().min(0).max(18000) }),
+  z.strictObject({ op: z.literal('stop'), id: z.uuid() }),
+])
 const searchSchema = z.strictObject({
   query: z.string().trim().min(1).max(500),
   deep: z.boolean(),
@@ -105,9 +116,10 @@ export function buildRelay(options: RelayOptions) {
     model,
     expiresAt,
     ...(options.vision ? { vision: true } : {}),
+    ...(options.streaming ? { streaming: true } : {}),
     ...(options.transcribe ? { voice: true } : {}),
   }
-  const app = buildAPI(options, paths)
+  const app = buildAPI(options, options.streaming ? new Set([...paths, '/v1/stream']) : paths)
   const publicFetch: Fetcher = async (url, init) => {
     const u = new URL(String(url))
     if (
@@ -138,6 +150,61 @@ export function buildRelay(options: RelayOptions) {
     if (!a) return fail(reply, 401)
     return { token: a.replace(req.headers.origin!), connection }
   })
+  if (options.streaming) {
+    const pools = new WeakMap<AbortSignal, Generations>()
+    app.post('/v1/stream', { bodyLimit: 2_600_000 }, async (req, reply) => {
+      const lease = authorize(req)?.signal
+      if (!lease || lease.aborted) return fail(reply, 401)
+      const command = streamRequest.safeParse(req.body).data
+      if (!command) return fail(reply, 400)
+      let pool = pools.get(lease)
+      if (!pool) {
+        pool = new Generations(lease)
+        pools.set(lease, pool)
+      }
+      try {
+        if (command.op === 'stop') {
+          pool.stop(command.id)
+          return { connection }
+        }
+        if (command.op === 'read')
+          return { connection, ...(await pool.read(command.id, command.offset)) }
+        const input =
+          'chat' in command
+            ? command.chat
+            : options.vision && !command.vision.receipt
+              ? visionPayload(model, command.vision)
+              : undefined
+        if (
+          !input ||
+          input.model !== model ||
+          ('chat' in command && Buffer.byteLength(JSON.stringify(input)) > 65536)
+        )
+          return fail(reply, 400)
+        const chunk = await pool.start(command.id, (show, signal) => {
+          const effective =
+            expiresAt === null
+              ? signal
+              : AbortSignal.any([
+                  signal,
+                  AbortSignal.timeout(Math.min(120000, Math.max(1, expiresAt - now()))),
+                ])
+          return streamCompletion(
+            send,
+            url,
+            { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
+            input,
+            show,
+            effective,
+            apiKey,
+          )
+        })
+        return { connection, ...chunk }
+      } catch (error) {
+        return fail(reply, error instanceof NetworkError ? error.status : 502)
+      }
+    })
+  }
   // 请求体收齐后再验证。传输过程中若用户换了设备，旧请求不再有效。
   for (const path of [
     '/v1/status',

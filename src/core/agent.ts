@@ -8,7 +8,9 @@ import { searchConversation } from './chatSearch'
 import { subjectOf, weatherIntent, needsCity } from './publicTopics'
 import { appendTurn, audienceFor, combineChat, attachmentReference, missingAnswer } from './context'
 import { askFiles, askModel } from './model'
-import { excerpts, filePrompt, type ChatFile } from './chatFiles'
+import { NetworkError } from './http'
+import { StatementError, wantsTransfers, type Statement } from '../ledger/statement'
+import { checkFiles, excerpts, filePrompt, type ChatFile } from './chatFiles'
 import { deviceAction } from '../actions/device'
 import { ledgerIntent, ledgerMutation, planLedger } from '../actions/ledger'
 import {
@@ -34,6 +36,7 @@ export interface Session extends LedgerSession {
   voiceInput?: boolean
   searchKey?: string
   step?: (s: string) => void
+  onContext?: (audience: string) => void
 }
 export interface Result {
   turn: Turn
@@ -58,6 +61,7 @@ const personal =
 export function isPrivateQuery(text: string) {
   return (
     blocked(text) ||
+    wantsTransfers(text) ||
     personal.test(text) ||
     (!ledgerDesignQuestion(text) && (personalFinance.test(text) || ledgerQuestion(text)))
   )
@@ -175,6 +179,27 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     turn.localOnly = !!opts.private
     return { turn, write: opts.write, volatile: !!opts.private || temp || !setup.history }
   }
+  async function financialAnswer(statement?: Statement): Promise<Result> {
+    trace.financial = true
+    try {
+      const result = await queryLedger(setup, question, session, date, statement)
+      if (result.cancelled) return { ...finish('', { private: true }), cancelled: true }
+      trace.method = 'model'
+      return { ...finish(result.answer, { private: true }), ledgerTopic: result.topic }
+    } catch (error) {
+      if (session.signal?.aborted) throw error
+      trace.method = 'protected'
+      const reason =
+        error instanceof StatementError
+          ? error.message
+          : error instanceof NetworkError && error.status === 429
+            ? '模型服务限流，请稍后重试'
+            : error instanceof NetworkError && [401, 403, 410].includes(error.status)
+              ? '连接已失效，请检查配对'
+              : '暂时无法读取或分析账单，请重试'
+      return finish(reason, { private: true })
+    }
+  }
   // 老版本传入的离线标志及未知模式都不能意外开启外发。
   if (!['auto', 'web', 'deep'].includes(mode)) return finish('未发送', { private: true })
   if (session.files?.length) {
@@ -188,6 +213,16 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     if (!setup.useModel) return finish('请先连接模型', { private: true, action: 'settings' })
     if (blocked(question)) return finish('敏感内容，未发送', { private: true })
     session.signal?.throwIfAborted()
+    if (session.files.some((f) => f.statement)) {
+      checkFiles(session.files)
+      if (session.files.length !== 1) return finish('请单独选择一份账单', { private: true })
+      if (declinesLedgerAccess(question) || avoidsWeb(question))
+        return finish('未发送', { private: true })
+      if (!session.confirmLedger) return finish('请先核对账单', { private: true })
+      turn.modality = 'file'
+      turn.files = session.files
+      return financialAnswer(session.files[0].statement)
+    }
     const data = excerpts(session.files, question)
     session.step?.(data.some((f) => f.partial) ? '正在分析文件节选' : '正在分析文件')
     let answer: string
@@ -257,7 +292,8 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
   }
   const finance =
     !ledgerDesignQuestion(question) &&
-    (ledgerQuestion(question) ||
+    (wantsTransfers(question) ||
+      ledgerQuestion(question) ||
       ledgerIntent(question) ||
       personalFinance.test(question) ||
       ledgerFollowUp(question, session))
@@ -288,18 +324,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
         private: true,
       })
     }
-    try {
-      const result = await queryLedger(setup, question, session, date)
-      if (result.cancelled) return { ...finish('', { private: true }), cancelled: true }
-      trace.method = 'model'
-      return { ...finish(result.answer, { private: true }), ledgerTopic: result.topic }
-    } catch (error) {
-      if (session.signal?.aborted) throw error
-      trace.method = 'protected'
-      return finish('查询未完成', {
-        private: true,
-      })
-    }
+    return financialAnswer()
   }
   if (/^(?:请|帮我)?(?:忘记|忘掉|清除记忆|删除记忆|别再记住)/.test(question))
     return finish('请选择要遗忘的内容', {
@@ -501,6 +526,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       const link = web
         ? undefined
         : attachmentReference(sameChat, question, trace.audience, session.relay)
+      if (!web && !link && !memoryForModel.length) session.onContext?.(trace.audience)
       const answer = await askModel(
         setup,
         session,
@@ -558,6 +584,7 @@ export function commitResult(state: Vault, chatId: string, result: Result) {
   const { turn, write, volatile } = result
   if (
     result.cancelled ||
+    turn.interrupted ||
     result.ledgerTopic ||
     turn.task ||
     turn.pictures ||

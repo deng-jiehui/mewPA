@@ -22,7 +22,9 @@ public final class VerifyUpdate {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 2) throw new IllegalArgumentException("需要 APK 和已签名站点目录");
+        if (args.length != 2 && !(args.length == 3 && "--upgrade".equals(args[2])))
+            throw new IllegalArgumentException("需要 APK 和已签名站点目录。旧版 APK 验证时追加 --upgrade");
+        boolean upgrade = args.length == 3;
         Path site = Paths.get(args[1]);
         Path root = Files.createTempDirectory("mewpa-site-test-");
         try (ZipFile apk = new ZipFile(args[0])) {
@@ -31,9 +33,25 @@ public final class VerifyUpdate {
             WebUpdate current = new WebUpdate(root.resolve("current"),
                     name -> asset(apk, "assets/" + name), key);
             current.boot();
-            if (!"current".equals(current.stage(remote))) throw new IOException("版本应相同");
+            if (!upgrade && !"current".equals(current.stage(remote))) throw new IOException("版本应相同");
             String manifest = new String(Files.readAllBytes(site.resolve("release.txt")),StandardCharsets.US_ASCII);
             String[] rows = manifest.split("\n");
+            if (upgrade) {
+                if (!"ready".equals(current.stage(remote)) || !current.ready())
+                    throw new IOException("旧版没有准备好更新");
+                current.boot();
+                if (!current.testing() || !current.acknowledge(rows[3]))
+                    throw new IOException("旧版更新后的确认失败");
+                current.boot();
+                if (!"current".equals(current.stage(remote))) throw new IOException("出现重复升级");
+                for (int i=4; i<rows.length; i++) {
+                    String name = rows[i].split(" ")[2];
+                    if (!Arrays.equals(WebUpdate.read(current.open(name),16*1024*1024),
+                            Files.readAllBytes(site.resolve(name)))) throw new IOException("旧版升级资源不一致 "+name);
+                }
+                System.out.println("旧 APK 升级至 " + rows[1] + "，启动复核通过 " + (rows.length-4) + " 项");
+                return;
+            }
             // 模拟一份只有旧首页和旧代码的底包，使所有新资源都要重新读取并验证。
             String hash = new String(new char[64]).replace('\0','0');
             byte[] old = ("mewPA-web/1\n0.0.0\n1\n000000000000000000\n" + hash +

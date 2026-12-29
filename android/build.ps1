@@ -88,14 +88,14 @@ $null = [IO.Directory]::CreateDirectory("$work/res/mipmap-xxxhdpi")
 Copy-Item -LiteralPath 'dist/icons/icon-512.png' -Destination "$work/res/mipmap-xxxhdpi/ic_launcher.png"
 & "$work/aapt2.exe" compile --dir "$work/res" -o "$work/resources.zip"
 Assert-BuildExit
-& "$work/aapt2.exe" link -o "$work/basic.apk" --manifest "$work/AndroidManifest.xml" -I "$Cache/platform.jar" -A dist --min-sdk-version 27 --target-sdk-version 35 --version-code 9 --version-name 1.8 "$work/resources.zip"
+& "$work/aapt2.exe" link -o "$work/basic.apk" --manifest "$work/AndroidManifest.xml" -I "$Cache/platform.jar" -A dist --min-sdk-version 27 --target-sdk-version 35 --version-code 10 --version-name 1.8.1 "$work/resources.zip"
 Assert-BuildExit
 & node.exe android/tools/merge-apk.mjs "$work/basic.apk" "$work/dex.zip" "$work/unsigned.apk"
 Assert-BuildExit
 & $javac -encoding UTF-8 -cp "$Cache/apksig.jar" -d "$work/sign" android/tools/SignDebug.java
 Assert-BuildExit
 $null = [IO.Directory]::CreateDirectory((Join-Path $root 'android/release'))
-$apk = Join-Path $root 'android/release/mewPA-1.8-debug.apk'
+$apk = Join-Path $root 'android/release/mewPA-1.8.1-debug.apk'
 $oldPassword = $env:MEWPA_TEST_PASSWORD
 $oldAapt = $env:AAPT2
 try {

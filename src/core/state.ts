@@ -39,6 +39,7 @@ export interface ContextUse {
   sentChars?: number
 }
 export interface Trace {
+  financial?: boolean
   audience?: string
   context?: ContextUse
   paired?: boolean
@@ -53,6 +54,9 @@ export interface Trace {
 }
 export type MediaReference = { id: string; kind: MediaKind; text: string }
 export interface Turn {
+  interrupted?: 'stopped' | 'failed'
+  retryMode?: Mode
+  retryReceipt?: boolean
   mediaReference?: MediaReference
   modality?: MediaKind
   temporary?: boolean

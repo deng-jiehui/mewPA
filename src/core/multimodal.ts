@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { readJSON, trustedEndpoint } from './http'
-import { relayCall, type RelayOptions } from './relay'
+import { streamCompletion } from './stream'
+import { relayCall, streamRelay, type RelayOptions } from './relay'
 import {
   CATEGORIES,
   categorize,
@@ -132,6 +133,8 @@ export async function askPictures(
   const data = visionSchema.parse(raw)
   if (session.relay) {
     if (!session.relay.vision) throw Error('本次配对不支持图片，请使用新版电脑配对卡。')
+    if (!data.receipt && session.onText && session.relay.streaming)
+      return streamRelay(session, { vision: data })
     const res = await relayCall(session, 'vision', data)
     return z.object({ text: z.string().trim().min(1).max(18000) }).parse(res).text
   }
@@ -139,6 +142,16 @@ export async function askPictures(
   const dest = base.endsWith('/chat/completions') ? base : base + '/chat/completions'
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (session.modelKey?.trim()) headers.Authorization = 'Bearer ' + session.modelKey.trim()
+  if (!data.receipt && session.onText)
+    return streamCompletion(
+      session.fetcher ?? fetch,
+      dest,
+      headers,
+      visionPayload(setup.model, data),
+      session.onText,
+      session.signal,
+      session.modelKey?.trim(),
+    )
   const res = await readJSON(
     session.fetcher ?? fetch,
     dest,

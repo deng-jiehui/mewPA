@@ -175,8 +175,11 @@ export function ResponseView({
         </button>
       )}
       {t.answer && !card && <CitedAnswer turn={t} />}
+      {t.interrupted && (
+        <small className="interrupted">{t.interrupted === 'stopped' ? '已停止' : '未完成'}</small>
+      )}
       {children}
-      {!web && !!t.modality && !t.temporary && v.settings.memory && (
+      {!t.interrupted && !web && !!t.modality && !t.temporary && v.settings.memory && (
         <MediaMemory
           turn={t}
           v={v}
@@ -244,19 +247,21 @@ export function ResponseView({
       )}
       {!card && (!older || expanded) && (
         <div className="actions">
-          <button
-            aria-label="复制回答"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(t.answer)
-                toast('已复制')
-              } catch {
-                toast('请长按回答手动复制')
-              }
-            }}
-          >
-            <Copy />
-          </button>
+          {t.answer && (
+            <button
+              aria-label="复制回答"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(t.answer)
+                  toast('已复制')
+                } catch {
+                  toast('请长按回答手动复制')
+                }
+              }}
+            >
+              <Copy />
+            </button>
+          )}
           {(!t.localOnly || !!t.pictures) && !t.task && <ReadAloud text={t.answer} toast={toast} />}
           {canLearn && (
             <button aria-label="反馈与调整回答习惯" onClick={() => setSheet('habit')}>
@@ -273,7 +278,10 @@ export function ResponseView({
             </span>
           )}
           {retry && (
-            <button aria-label={missed ? '重新搜索' : '重新回答'} onClick={retry}>
+            <button
+              aria-label={t.interrupted ? '重新发送' : missed ? '重新搜索' : '重新回答'}
+              onClick={retry}
+            >
               <RefreshCw />
             </button>
           )}

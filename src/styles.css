@@ -1849,3 +1849,36 @@ h2 small {
 .weather-credit {
   margin-top: 8px;
 }
+
+.stop-stream {
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  background: var(--ios-fill);
+}
+.live-reply .answer {
+  min-height: 30px;
+}
+.live-reply .thinking {
+  min-height: 32px;
+  margin-left: 6px;
+}
+.stream-body::after {
+  content: '';
+  display: inline-block;
+  background: var(--accent);
+  width: 3px;
+  height: 1em;
+  vertical-align: -0.13em;
+  margin-left: 4px;
+  border-radius: 2px;
+}
+.interrupted {
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 365px) {
+  .compose-actions:has(.stop-stream) .speak {
+    display: none;
+  }
+}

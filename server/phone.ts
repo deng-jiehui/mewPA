@@ -9,6 +9,7 @@ const message = z.strictObject({
     'pair',
     'status',
     'chat/completions',
+    'stream',
     'search',
     'disconnect',
     'vision',
@@ -20,7 +21,7 @@ const message = z.strictObject({
 
 export function buildPhone(opts: Omit<RelayOptions, 'accounts'> & Grant) {
   const { invite, ...settings } = opts
-  const local = buildRelay({ ...settings, accounts: [{ invite }] })
+  const local = buildRelay({ ...settings, streaming: true, accounts: [{ invite }] })
   const key = channelKey(invite)
   const used = new Map<string, number>()
   // 只有加密传输层监听端口。业务路由在进程内分发，不开放第二个端口。

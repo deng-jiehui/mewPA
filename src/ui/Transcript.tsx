@@ -148,7 +148,10 @@ const Message = memo(function Message({
         retry={
           last &&
           !busy &&
-          ((!t.localOnly && !t.action) || t.trace.method === 'empty' || t.trace.method === 'unavailable')
+          ((t.interrupted && t.retryMode) ||
+            (!t.localOnly && !t.action) ||
+            t.trace.method === 'empty' ||
+            t.trace.method === 'unavailable')
             ? () => events.current.retry(t)
             : undefined
         }

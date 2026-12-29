@@ -1,3 +1,5 @@
+import { parseStatement, type Statement } from '../ledger/statement'
+import { excelStamp } from '../ledger/workbook'
 import { unzipSync } from 'fflate'
 import { maxExtracted, type ExtractedText } from './chatFiles'
 
@@ -157,6 +159,7 @@ function stringValue(e: Element) {
     .join('')
 }
 function excel(parts: Parts): ExtractedText {
+  let statement: Statement | undefined
   const strings = parts['xl/sharedStrings.xml']
     ? nodes(xml(parts['xl/sharedStrings.xml']), 'si').map(stringValue)
     : []
@@ -165,6 +168,7 @@ function excel(parts: Parts): ExtractedText {
     formulas = false
   for (const sheet of refs(parts, 'xl')) {
     const page = xml(parts[sheet.path])
+    const visible: string[][] = []
     const hidden = new Set<number>()
     for (const col of nodes(page, 'col')) {
       if (!yes(col.getAttribute('hidden'))) continue
@@ -211,10 +215,32 @@ function excel(parts: Parts): ExtractedText {
           named = true
         }
         lines.push(cells.join('\t'))
+        visible.push(cells)
       }
+    }
+    const start = visible
+      .slice(0, 120)
+      .findIndex(
+        (cols) =>
+          cols.some((value) => /^(交易时间|交易创建时间)$/.test(value?.trim())) &&
+          cols.some((value) => value?.trim() === '交易对方'),
+      )
+    if (start >= 0) {
+      const dateIndex = visible[start].findIndex((v) => /^(交易时间|交易创建时间)$/.test(v?.trim()))
+      if (yes(nodes(xml(parts['xl/workbook.xml']), 'workbookPr')[0]?.getAttribute('date1904') ?? null))
+        throw Error('请用 CSV 格式的账单')
+      const parsed = parseStatement(
+        visible.map((cells, i) => {
+          if (i > start && cells[dateIndex]) cells[dateIndex] = excelStamp(cells[dateIndex].trim())
+          return { line: i + 1, cells }
+        }),
+      )
+      if (parsed && statement) throw Error('请单独选择一张账单表')
+      if (parsed) statement = parsed
     }
   }
   return {
+    ...(statement ? { statement } : {}),
     text: lines.join('\n'),
     note:
       '只提取可见单元格的存储值，日期和数字格式可能与原表不同。' +

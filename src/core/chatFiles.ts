@@ -1,3 +1,5 @@
+import { splitCSV } from '../ledger/bills'
+import { parseStatement, type Statement } from '../ledger/statement'
 import { bm25 } from './ranking'
 
 export const fileCount = 3
@@ -20,8 +22,9 @@ export interface ChatFile {
   size: number
   text: string
   note?: string
+  statement?: Statement
 }
-export type ExtractedText = Pick<ChatFile, 'text' | 'note'>
+export type ExtractedText = Pick<ChatFile, 'text' | 'note' | 'statement'>
 export type FileExcerpt = { name: string; content: string; partial: boolean }
 export function displaySize(bytes: number) {
   if (bytes < 1024) return bytes + ' B'
@@ -116,6 +119,22 @@ export async function readChatFile(file: File, signal?: AbortSignal): Promise<Ch
       .trim(),
   }
   checkFiles([value])
+  if (
+    (format === 'csv' || format === 'tsv') &&
+    /交易(?:创建)?时间/.test(value.text) &&
+    value.text.includes('交易对方')
+  ) {
+    value.statement = parseStatement(splitCSV(value.text))
+  }
+  if (
+    !value.statement &&
+    ['csv', 'tsv', 'xlsx'].includes(format) &&
+    (/(微信支付账单|支付宝交易明细|支付宝账单|微信支付交易明细)/.test(name) ||
+      (/交易(?:创建)?时间/.test(value.text) &&
+        value.text.includes('交易对方') &&
+        /交易(?:单号|订单号)|收\/支/.test(value.text)))
+  )
+    throw Error('未找到可核对的账单明细')
   return value
 }
 

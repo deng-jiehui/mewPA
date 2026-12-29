@@ -26,7 +26,7 @@ function cellValue(cell: Element, strings: string[]) {
   return type === 'e' ? '' : value
 }
 
-function excelStamp(value: string) {
+export function excelStamp(value: string) {
   if (!/^\d{5}(\.\d+)?$/.test(value)) return value
   const when = new Date(Math.round((Number(value) - 25569) * 86400) * 1000)
   return when.toISOString().slice(0, 19).replace('T', ' ')

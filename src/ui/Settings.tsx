@@ -65,7 +65,7 @@ export function Settings({
     secret.modelKey !== keys.modelKey ||
     secret.searchKey !== keys.searchKey
   const later = update.phase === 'ready' && (deferUpdate || dirty)
-  const release = (update.version || '1.8.0-preview.1').replace(/\.0-preview\.1$/, ' 预览版')
+  const release = (update.version || '1.8.1').replace(/\.0-preview\.1$/, ' 预览版')
   const set = (patch: Partial<typeof form>) => {
     setForm((v) => ({ ...v, ...patch }))
     setResult('')

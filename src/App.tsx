@@ -25,13 +25,14 @@ import {
   X,
 } from 'lucide-react'
 import { type Mode, type Turn, type Vault, type Chat, uid } from './core/state'
-import { rememberInChat } from './core/context'
+import { rememberInChat, rememberInterrupted } from './core/context'
 import { type DeviceVault } from './core/vault'
 import { runAgent, commitResult, stateLabel } from './core/agent'
 import type { LedgerTopic } from './core/ledgerChat'
 import { useLedgerReview } from './ui/LedgerReview'
 import { LedgerEngine, isLedgerAction } from './ledger/engine'
 import { nativeLedger } from './ledger/android-bridge'
+import { LiveReply, beginReply, keepOnPage, type LiveMessage, type ActiveReply } from './ui/LiveReply'
 import { Transcript, useTranscriptActions } from './ui/Transcript'
 import { Empty, IconButton, Sheet, errorMessage, type Page, when } from './ui/kit'
 import { ResponseView, SourceLink } from './ui/Turns'
@@ -39,7 +40,7 @@ import { Settings, type Keys } from './ui/Settings'
 import { withoutReferences } from './core/memory'
 import { PairSheet } from './ui/Pairing'
 import { Welcome } from './ui/Welcome'
-import { tapDown, tapCancel, tapClick } from './ui/touch'
+import { tapDown, tapCancel, tapClick, useComposerTap } from './ui/touch'
 import { consumePair, type Invitation } from './core/relay'
 import { useConnection } from './ui/useConnection'
 import { useUpdate } from './ui/useUpdate'
@@ -182,12 +183,12 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const [searchType, setSearchType] = useState('综合')
   const [mode, setMode] = useState<Mode>('auto')
   const [message, setMessage] = useState('')
-  const [pending, setPending] = useState<{ q: string; stage: string; web: boolean }>()
+  const [pending, setPending] = useState<LiveMessage>()
   const [removing, setRemoving] = useState<string>()
   const lastLedgerId = useRef<string | undefined>(undefined)
   const lastLedgerTopic = useRef<LedgerTopic | undefined>(undefined)
   const ledgerReview = useLedgerReview()
-  const controller = useRef<AbortController | null>(null)
+  const controller = useRef<ActiveReply | null>(null)
   const broadcaster = useRef<BroadcastChannel | null>(null)
   const toastTimer = useRef<number>(0)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -208,6 +209,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     const current = new Set(v.memories.map((m) => m.id))
     const deleted = previous.filter((m) => !current.has(m.id))
     if (!deleted.length) return
+    lastLedgerTopic.current = undefined
     controller.current?.abort()
     if (liveChat.current) liveChat.current = withoutReferences(liveChat.current, deleted)
     setTransient((old) => withoutReferences({ id: currentId, at: 0, turns: old }, deleted).turns)
@@ -265,6 +267,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     channel.onmessage = () => {
       setPanel(undefined)
       controller.current?.abort()
+      lastLedgerTopic.current = undefined
       liveChat.current = undefined
       setTransient([])
       setWebTurn(undefined)
@@ -340,19 +343,26 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       if (match) return match
     }
   }, [page, webTurn, v.chats])
+  const followEnd = useRef(true)
   useLayoutEffect(() => {
-    if (page === 'chat') end.current?.scrollIntoView({ block: 'end' })
-  }, [page, currentId, turns.at(-1)?.id, pending?.stage])
+    if (page === 'chat' && pending && !pending.web && followEnd.current && log.current)
+      log.current.scrollTop = log.current.scrollHeight
+  }, [page, pending?.turn.answer])
+  useLayoutEffect(() => {
+    if (page === 'chat' && end.current && log.current) {
+      followEnd.current = true
+      log.current.scrollTop = log.current.scrollHeight
+    }
+  }, [page, currentId, pending?.turn.id])
   // 键盘和多行输入改变可见高度时，只跟随原本停在底部的对话。
   useLayoutEffect(() => {
     const el = log.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    let bottom = true
     const measure = () => {
-      bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 30
+      followEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 30
     }
     const observer = new ResizeObserver(() => {
-      if (bottom && end.current) el.scrollTop = el.scrollHeight
+      if (followEnd.current && end.current) el.scrollTop = el.scrollHeight
     })
     el.addEventListener('scroll', measure, { passive: true })
     observer.observe(el)
@@ -411,31 +421,97 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     setWebTurn(undefined)
     await device.forget(erase)
   }
-  async function send(raw: string, kind: Mode = mode, web = false, attachments = false) {
-    const selected = attachments && !web ? pictures : []
-    const hasPictures = selected.length > 0
-    const attached = attachments && !web && files.length > 0
+  function stopReply() {
+    const active = controller.current
+    if (!active || active.signal.aborted || active.saving) return
+    controller.current = null
+    active.abort()
+    const turn: Turn = { ...active.turn, answer: active.text, interrupted: 'stopped' }
+    if (active.web) setWebTurn(turn)
+    else {
+      if (active.audience) {
+        const live = liveChat.current ?? { id: currentId, at: turn.at, turns: [] }
+        rememberInterrupted(live, {
+          id: turn.id,
+          question: turn.question,
+          answer: turn.answer,
+          at: turn.at,
+          audience: active.audience,
+          paired: !!relay,
+        })
+        liveChat.current = live
+      }
+      setTransient((old) => keepOnPage(old, turn))
+    }
+    setPending(undefined)
+  }
+
+  async function send(raw: string, kind: Mode = mode, web = false, attachments: boolean | Turn = false) {
+    const draft = attachments === true && !web
+    const retry = typeof attachments === 'object' ? attachments : undefined
+    const selected = draft ? pictures : (retry?.pictures ?? [])
+    const attached = draft ? files : (retry?.files ?? [])
+    const bill = draft ? receipt : !!retry?.retryReceipt
+    const voice = draft ? voiceDraft : retry?.modality === 'voice'
     const q =
       raw.trim() ||
-      (attached ? filePrompt : '') ||
-      (hasPictures ? (receipt ? '识别小票并核对账目' : '请描述图片中的主要内容。') : '')
-    if (controller.current || !q) return
-    if (attached && !canReadFiles) {
+      (attached.length ? filePrompt : '') ||
+      (selected.length ? (bill ? '识别小票并核对账目' : '请描述图片中的主要内容。') : '')
+    if (!q || controller.current?.saving) return
+    if (attached.length && !canReadFiles) {
       toast(restoring ? '连接中' : '请连接模型')
       return
     }
-    if (hasPictures && !(relay?.vision || (!relay && v.settings.useModel))) {
+    if (selected.length && !(relay?.vision || (!relay && v.settings.useModel))) {
       toast('需连接识图模型')
       return
     }
-    const request = new AbortController()
+
+    stopReply()
+    const request = beginReply(q, kind, web, {
+      files: attached.length ? attached : undefined,
+      pictures: selected.length ? selected : undefined,
+      modality: voice ? 'voice' : undefined,
+      retryReceipt: bill,
+    })
     controller.current = request
     const target = web ? uid() : currentId
     const start = v.revision
-    const stage = (stage: string) => setPending({ q, stage, web })
-    stage('正在整理问题')
+    const valid = () => controller.current === request && !request.signal.aborted
+    const stage = (stage: string) => {
+      if (valid()) setPending({ turn: { ...request.turn, answer: request.text }, stage, web })
+    }
+    // 消息交给本轮请求后立即释放输入栏。之后的响应不能改写下一条草稿。
+    if (draft) {
+      inputRef.current?.blur()
+      setInput('')
+      setPictures([])
+      setFiles([])
+      setVoiceDraft(false)
+      setReceipt(false)
+    }
     if (web) setWebTurn(undefined)
-    else if (!attached) setInput('')
+    stage('正在整理问题')
+    let frame: number | undefined
+    const update = (text: string) => {
+      if (!valid()) return
+      request.text = text
+      if (frame !== undefined) return
+      frame = requestAnimationFrame(() => {
+        frame = undefined
+        if (valid())
+          setPending((last) =>
+            last?.turn.id === request.turn.id
+              ? { ...last, turn: { ...request.turn, answer: request.text } }
+              : last,
+          )
+      })
+    }
+    const failed = (message: string) => {
+      const turn: Turn = { ...request.turn, answer: request.text || message, interrupted: 'failed' }
+      if (web) setWebTurn(turn)
+      else setTransient((old) => keepOnPage(old, turn))
+    }
     try {
       const selectedVault = restoring ? { ...v, settings: { ...v.settings, useModel: false } } : v
       const result = await runAgent(selectedVault, q, {
@@ -444,42 +520,65 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         chat: target,
         temporary: privateMode,
         liveChat: web ? undefined : liveChat.current,
-        voiceInput: attachments && !web && voiceDraft,
+        voiceInput: voice,
         signal: request.signal,
         step: stage,
-        pictures: hasPictures ? selected : undefined,
-        files: attached ? files : undefined,
-        receipt: hasPictures && receipt,
+        onText: update,
+        onContext: (audience) => {
+          if (valid() && !web) request.audience = audience
+        },
+        pictures: request.turn.pictures,
+        files: request.turn.files,
+        receipt: bill,
         lastLedgerId: lastLedgerId.current,
         ledgerState: web ? undefined : async () => (await invoke('read', {})) as LedgerState,
         ledgerTopic: web ? undefined : lastLedgerTopic.current,
+        onStatementApproved: (topic) => {
+          if (valid() && !web) lastLedgerTopic.current = topic
+        },
         confirmLedger: web
           ? undefined
           : (data) =>
-              selectedTab.current === 'chat'
+              valid() && selectedTab.current === 'chat'
                 ? ledgerReview.request(data, request.signal)
                 : Promise.resolve(false),
       })
-      if (request.signal.aborted) return
-      if (!web) lastLedgerTopic.current = result.ledgerTopic
+      if (!valid()) return
       if (result.cancelled) {
-        if (!web) setInput((old) => old || q)
+        if (attached.length || selected.length)
+          setTransient((old) =>
+            keepOnPage(old, { ...request.turn, answer: '已取消', interrupted: 'stopped' }),
+          )
+        else if (draft) setInput((old) => old || q)
         return
       }
+      // 取消或解析失败保留上次选中的账单，重试时不能误切到月簿。
+      if (!web && (!result.turn.trace.financial || result.ledgerTopic))
+        lastLedgerTopic.current = result.ledgerTopic
       if (relay && (result.turn.trace.method === 'unavailable' || result.turn.action === 'settings'))
         void device.check()
+      if (
+        request.text &&
+        !['model', 'grounded', 'recall', 'extract'].includes(result.turn.trace.method)
+      ) {
+        failed('回答中断')
+        return
+      }
       if (!result.volatile || result.write) {
+        request.saving = true
+        setPending((last) => last && { ...last, saving: true })
         const saved = await change((s) => {
-          if (start !== s.revision) throw Error('本机资料已更新，请重新发送')
+          request.signal.throwIfAborted()
+          if (start !== s.revision) throw Error('资料已更新，请重试')
           commitResult(s, target, result)
         })
+        if (!valid()) return
         if (!saved) {
-          if (!web) setInput(q)
+          failed('保存失败')
           return
         }
       }
       if (!web) {
-        if (attachments) setVoiceDraft(false)
         const active =
           liveChat.current?.id === target
             ? liveChat.current
@@ -487,37 +586,24 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         rememberInChat(active, result.turn, privateMode || !v.settings.history)
         liveChat.current = active
       }
-      if (attached && result.turn.files) {
-        setFiles([])
-        setInput((old) => (old === raw ? '' : old))
-      }
-      if (hasPictures && result.turn.pictures) {
-        setPictures([])
-        setReceipt(false)
-      }
-      if (hasPictures && !result.turn.pictures) setInput(q)
       if (web) setWebTurn(result.turn)
-      else if (result.volatile)
-        setTransient((old) => {
-          const next = [...old, result.turn].slice(-40)
-          // 限制已展示图片的解码内存，既不持久化，也不在下次提问时隐式上传。
-          const keep = new Set(next.filter((t) => t.pictures?.length).slice(-3))
-          const fileTurns = new Set(next.filter((t) => t.files?.length).slice(-3))
-          return next.map((t) => {
-            if (t.files && !fileTurns.has(t)) return { ...t, files: undefined }
-            return t.pictures && !keep.has(t) ? { ...t, pictures: undefined } : t
-          })
-        })
+      else if (result.volatile) setTransient((old) => keepOnPage(old, result.turn))
     } catch (e) {
-      if (!request.signal.aborted) {
-        toast(errorMessage(e))
-        if (attached && relay) void device.check()
-        if (!web && !attached) setInput(q)
+      if (valid()) {
+        failed(errorMessage(e))
+        if (attached.length && relay) void device.check()
       }
     } finally {
-      controller.current = null
-      setPending(undefined)
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      if (controller.current === request) {
+        controller.current = null
+        setPending(undefined)
+      }
     }
+  }
+  const composerTap = useComposerTap()
+  function submitComposer() {
+    void send(inputRef.current?.value ?? input, mode, false, true)
   }
   function search(raw = searchText) {
     const clean = raw.trim()
@@ -567,14 +653,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       toast('清除失败')
     }
   }
-  const loading = pending && (
-    <div className="thinking" role="status" aria-label={pending.stage}>
-      <i />
-      <button onClick={() => controller.current?.abort()} aria-label="停止生成">
-        <Square size={14} />
-      </button>
-    </div>
-  )
+  const loading = pending && <LiveReply message={pending} stop={stopReply} zoom={setZoom} />
   const recent = useMemo(() => {
     const found: Turn[] = []
     if (page !== 'web' || webTurn || privateMode || !v.settings.history) return found
@@ -592,7 +671,12 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       inputRef.current?.focus()
     },
     retry: (t) =>
-      void send(t.question, t.trace.queries.length ? (mode === 'deep' ? 'deep' : 'web') : mode),
+      void send(
+        t.question,
+        t.retryMode ?? (t.trace.queries.length ? (mode === 'deep' ? 'deep' : 'web') : mode),
+        false,
+        t.interrupted ? t : false,
+      ),
     zoom: setZoom,
     edit: setExternal,
     go,
@@ -682,24 +766,19 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                   busy={busy}
                   invoke={invoke}
                 />
-                {pending && !pending.web && (
-                  <article className="turn">
-                    <div className="question">{pending.q}</div>
-                    {loading}
-                  </article>
-                )}
+                {pending && !pending.web && loading}
                 <div ref={end} />
               </>
             )}
           </div>
           <div className="composer-wrap">
-            <div className="composer">
+            <div className="composer" {...composerTap}>
               {!!files.length && (
                 <>
                   <FileCards
                     files={files}
                     question={input}
-                    busy={busy}
+                    busy={false}
                     remove={(i) => setFiles((old) => old.filter((_, idx) => idx !== i))}
                   />
 
@@ -721,7 +800,6 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                         <button
                           type="button"
                           aria-label={'移除图片 ' + (i + 1)}
-                          disabled={busy}
                           onClick={() => {
                             setPictures((old) => old.filter((_, index) => i !== index))
                             if (receipt) {
@@ -739,7 +817,6 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                     <button
                       type="button"
                       className="receipt-mode"
-                      disabled={busy}
                       aria-pressed={receipt}
                       onClick={() => {
                         if (receipt && input === '识别小票并核对账目') setInput('')
@@ -757,7 +834,6 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                   type="button"
                   className="composer-tool"
                   aria-label="添加与操作"
-                  disabled={busy}
                   onClick={() => setTool('menu')}
                 >
                   <Plus size={22} />
@@ -766,6 +842,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                   ref={inputRef}
                   aria-label="消息"
                   rows={1}
+                  enterKeyHint="send"
                   maxLength={3000}
                   placeholder="消息"
                   value={input}
@@ -778,17 +855,16 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                       e.key === 'Enter' &&
                       !e.nativeEvent.isComposing &&
                       !e.shiftKey &&
-                      !window.matchMedia('(pointer: coarse)').matches
+                      e.nativeEvent.keyCode !== 229
                     ) {
                       e.preventDefault()
-                      void send(input, mode, false, true)
+                      submitComposer()
                     }
                   }}
                 />
                 <button
                   className="composer-tool speak"
                   type="button"
-                  disabled={busy}
                   aria-label="语音输入"
                   onClick={() => {
                     window.dispatchEvent(new Event('mew-stop-reading'))
@@ -797,19 +873,25 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                 >
                   <Mic size={20} />
                 </button>
+                {busy && (
+                  <button
+                    type="button"
+                    className="stop-stream"
+                    aria-label="停止生成"
+                    disabled={pending?.saving}
+                    onClick={stopReply}
+                  >
+                    <Square size={15} fill="currentColor" />
+                  </button>
+                )}
                 <button
                   className="send"
-                  aria-label={busy ? '取消请求' : '发送'}
-                  disabled={!busy && !input.trim() && !pictures.length && !files.length}
-                  onClick={() =>
-                    busy ? controller.current?.abort() : void send(input, mode, false, true)
-                  }
+                  type="button"
+                  aria-label="发送"
+                  disabled={pending?.saving || (!input.trim() && !pictures.length && !files.length)}
+                  onClick={submitComposer}
                 >
-                  {busy ? (
-                    <Square size={17} fill="currentColor" />
-                  ) : (
-                    <ArrowUp size={23} strokeWidth={2.5} />
-                  )}
+                  <ArrowUp size={23} strokeWidth={2.5} />
                 </button>
               </div>
             </div>

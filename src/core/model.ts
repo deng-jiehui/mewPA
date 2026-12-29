@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { readJSON, trustedEndpoint } from './http'
-import { relayCall, type RelayOptions } from './relay'
+import { streamCompletion } from './stream'
+import { relayCall, streamRelay, type RelayOptions } from './relay'
 import type { Settings, Evidence, Memory, Chat, Routine, Trace, MediaReference } from './state'
 import { checkCitations, formatEvidence } from './search'
 import { habits } from './routines'
@@ -35,6 +36,19 @@ export async function complete(settings: Settings, session: Wire, messages: Mess
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (session.modelKey?.trim()) headers.Authorization = 'Bearer ' + session.modelKey.trim()
   const payload = { model: settings.model.trim(), messages, max_tokens: 2304, stream: false }
+  if (session.onText) {
+    if (!session.relay)
+      return streamCompletion(
+        session.fetcher ?? fetch,
+        url,
+        headers,
+        payload,
+        session.onText,
+        session.signal,
+        session.modelKey?.trim(),
+      )
+    if (session.relay.streaming) return streamRelay(session, { chat: { ...payload, stream: true } })
+  }
   const data = response.parse(
     session.relay
       ? await relayCall(session, 'chat/completions', payload)
@@ -170,6 +184,7 @@ export async function askModel(
   const answer = await complete(settings, session, prepared)
   const issue = checkCitations(answer, evidence)
   if (!issue) return answer
+  session.onText?.('')
   session.step?.('正在核对回答与引用')
   // 纠错只附校验器生成的原因，不把越界链接或未经验证的草稿再次送入模型。
   const fixed = await complete(settings, session, [
