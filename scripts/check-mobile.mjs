@@ -243,7 +243,13 @@ try {
     await tap('返回')
     await page.emulateMedia({ reducedMotion: 'reduce' })
     for (const width of [320, 345, 360, 366, 375, 390, 393, 430]) {
-      await page.setViewportSize({ width, height: width < 365 ? 568 : 852 })
+      const height = width < 365 ? 568 : 852
+      await page.setViewportSize({ width, height })
+      // WebKit 先更新窗口尺寸，再派发可见视口变化。等应用响应后再量聊天区。
+      await page.waitForFunction(
+        (h) => Math.abs(document.querySelector('.shell').clientHeight - h) <= 1,
+        height,
+      )
       const fits = await page
         .locator('.compose-actions')
         .evaluate(
