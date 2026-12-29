@@ -1,6 +1,6 @@
 # mewPA 热更新
 
-1.7 及更早的安卓包需要先覆盖安装 1.8。网页和已安装的 PWA 直接打开[发布站点](https://deng-jiehui.github.io/mewPA/)。已有客户端如果还在旧版页面，先结束旧页面再打开一次。
+1.7 及更早的安卓包需要先覆盖安装 1.8 或更新版。已装 1.8 可以直接升级到 1.8.1，电脑服务需另行更新。网页和已安装的 PWA 直接打开[发布站点](https://deng-jiehui.github.io/mewPA/)。已有客户端如果还在旧版页面，先结束旧页面再打开一次。
 
 ## 手机上怎么用
 
@@ -21,7 +21,7 @@
 
 ## 如何发布下一版
 
-1. 在受信任的发布机上提高 `package.json` 和锁文件的版本号。例如当前为 `1.8.0-preview.1`，下一次可使用 `npm version prerelease --preid=preview --no-git-tag-version`。同一版本不能覆盖已安装的安卓网页资源。正式版高于同号预览版。若依赖新的原生功能，同步提高 `vite.config.ts` 的最低桥接版本和新 APK 的 `BRIDGE`。
+1. 在受信任的发布机上提高 `package.json` 和锁文件的版本号。例如在 `1.8.1` 之后发布下一个补丁可用 `npm version patch --no-git-tag-version`。同一版本不能覆盖已安装的安卓网页资源。正式版高于同号预览版。若依赖新的原生功能，同步提高 `vite.config.ts` 的最低桥接版本和新 APK 的 `BRIDGE`。
 2. 运行 `npm ci`、`npm run check` 和 `npm run update:pack`。最后一条命令重建、校验、签名并输出独立的 `release/web-版本-构建号` 目录。核对其中的 `web-update.txt`、`release.txt`、`index.html` 和 `sw.js`。只将该目录的完整内容发布到 `gh-pages`。单独上传普通的 `dist` 无法给安卓发布签名更新。
-3. 旧版回归和上线前验证可参考 [功能验证](validation.md)。执行 `npm run check:update` 和 `npm run check:update -- --webkit` 可在隔离站点重放损坏资源、草稿保护、版本切换和离线重启。安卓测试随 `android/build.ps1` 运行。[VerifyUpdate.java](../android/tools/VerifyUpdate.java) 可使用同版本 APK 的实际公钥检查发布目录，输入依次为安装包路径和发布目录。
+3. 旧版回归和上线前验证可参考 [功能验证](validation.md)。执行 `npm run check:update` 和 `npm run check:update -- --webkit` 可在隔离站点重放损坏资源、草稿保护、版本切换和离线重启。安卓测试随 `android/build.ps1` 运行。[VerifyUpdate.java](../android/tools/VerifyUpdate.java) 可使用同版本 APK 的实际公钥检查发布目录，输入依次为安装包路径和发布目录。如果改用上一版 APK 验证实际升级路径，追加 `--upgrade`。
 4. 网页更新私钥与 APK 签名分开保管。默认在 Windows 的 `%LOCALAPPDATA%\mewPA\Signing\web-update.pem`，也可通过 `MEWPA_WEB_SIGNING_KEY` 指向项目目录之外的文件。请将它单独安全备份。没有私钥的开发机仍能构建和测试，但不能签发新版。私钥丢失或需要轮换时，先更新公钥并通过新 APK 建立信任，不能通过远程清单替换公钥。

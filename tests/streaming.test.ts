@@ -334,3 +334,60 @@ test('带密钥的失败响应不显示原文，安全标志跨片段也不漏�
   )
   assert.deepEqual(seen, ['正文'])
 })
+
+test('文件打断续问仅衔接已生成的文字，不重发原文或文件名', async () => {
+  const v = fresh()
+  v.settings = direct
+  const live = { id: 'file-chat', at: 0, turns: [] }
+  const src = stream(),
+    request = new AbortController()
+  let audience: string | undefined,
+    answer = ''
+  const question = '文件里的活动在哪里？'
+  const invoke = runAgent(v, question, {
+    files: [
+      { name: 'draft-private.txt', format: 'txt', size: 99, text: '保密片段 QD-417，活动在竹林茶室。' },
+    ],
+    chat: live.id,
+    signal: request.signal,
+    onText: (s) => (answer = s),
+    onContext: (id) => (audience = id),
+    fetcher: async () => src.response,
+  })
+  src.write(frame('地点是竹林茶室。'))
+  await wait(() => !!answer)
+  request.abort()
+  await assert.rejects(invoke, { name: 'AbortError' })
+  assert.ok(audience)
+  rememberInterrupted(live, {
+    id: 'file-stop',
+    at: Date.now(),
+    question,
+    answer,
+    modality: 'file',
+    audience,
+    paired: false,
+  })
+  let prompt = ''
+  await runAgent(v, '刚才这份文件中的活动地点是什么？', {
+    chat: live.id,
+    liveChat: live,
+    fetcher: async (_, opt) => {
+      prompt = String(opt?.body)
+      return Response.json({ choices: [{ message: { content: '竹林茶室' } }] })
+    },
+  })
+  assert.match(prompt, /竹林茶室/)
+  assert.match(prompt, /未完成|中断/)
+  assert.doesNotMatch(prompt, /QD-417|draft-private|保密片段/)
+  let next = ''
+  await runAgent(v, '写一首关于山峰的短诗。', {
+    chat: live.id,
+    liveChat: live,
+    fetcher: async (_, opt) => {
+      next = String(opt?.body)
+      return Response.json({ choices: [{ message: { content: '山野' } }] })
+    },
+  })
+  assert.doesNotMatch(next, /竹林茶室|QD-417/)
+})

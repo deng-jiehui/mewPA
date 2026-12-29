@@ -228,6 +228,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     let answer: string
     try {
       trace.audience = await audienceFor(setup, session.relay)
+      session.onContext?.(trace.audience)
       answer = await askFiles(setup, session, question, data, sameChat, trace)
     } catch (error) {
       if (session.signal?.aborted) throw error
@@ -252,6 +253,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       let prompt = question
       if (!receipt) {
         trace.audience = await audienceFor(setup, session.relay)
+        session.onContext?.(trace.audience)
         turn.modality = 'image'
         const { visionQuestion } = await import('./contextPlan')
         prompt = visionQuestion(question, sameChat, trace.audience, session.relay, trace)

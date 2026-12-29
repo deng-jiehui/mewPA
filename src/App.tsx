@@ -437,6 +437,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           answer: turn.answer,
           at: turn.at,
           audience: active.audience,
+          modality: turn.files ? 'file' : turn.pictures ? 'image' : undefined,
           paired: !!relay,
         })
         liveChat.current = live

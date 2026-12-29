@@ -205,7 +205,7 @@ export function rememberInChat(chat: Chat, turn: Turn, volatile: boolean) {
     if (eligible(safe)) appendTurn(chat, safe)
   } else if (volatile && eligible(turn)) appendTurn(chat, turn)
 }
-// 只把已经交给同一模型的普通对话衔接到当前页面。明确标注中断，不能冒充完整答复。
+// 衔接同一模型的普通对话及可见的附件摘要。明确标注中断，不能冒充完整答复。
 export function rememberInterrupted(
   chat: Chat,
   partial: {
@@ -215,6 +215,7 @@ export function rememberInterrupted(
     answer: string
     audience: string
     paired: boolean
+    modality?: 'image' | 'file'
   },
 ) {
   const turn: Turn = {
@@ -223,6 +224,7 @@ export function rememberInterrupted(
     topic: 'chat',
     question: partial.question,
     interrupted: 'stopped',
+    modality: partial.modality,
     evidence: [],
     answer: partial.answer ? '[回答中断，以下内容未完成]\n' + partial.answer : '[回答中断，尚未作答]',
     trace: {
@@ -232,7 +234,8 @@ export function rememberInterrupted(
       paired: partial.paired,
     },
   }
-  if (eligible(turn)) appendTurn(chat, turn)
+  if (partial.modality && !partial.answer) return
+  if (eligible(turn)) rememberInChat(chat, turn, true)
 }
 function linkedMedia(q: string) {
   if (/图片|图中|图里|照片|拍的|截图|那张|这张|上张|那幅|图上|相片|photo|picture|image/i.test(q))
