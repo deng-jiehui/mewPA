@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { ArrowUpRight, BookmarkPlus, Feather, Globe2, History, ScanLine, Wallet } from 'lucide-react'
 
 interface Props {
+  remembered: boolean
+  connectionPhase?: import('./useConnection').ConnectionState['phase']
   nickname: string
   remember: boolean
   model: string
@@ -16,7 +18,17 @@ const strands = Array.from({ length: 27 }, (_, i) => {
   const size = 14 + 40 * peak(0.24, 0.12) + 84 * peak(0.49, 0.14) + 43 * peak(0.76, 0.118)
   return { height: size * (0.89 + 0.11 * Math.cos(t * 52)) + '%', animationDelay: -i * 0.125 + 's' }
 })
-export function Welcome({ nickname, remember, model, paired, expiresAt, privateMode, start }: Props) {
+export function Welcome({
+  nickname,
+  remember,
+  model,
+  paired,
+  expiresAt,
+  privateMode,
+  start,
+  connectionPhase,
+  remembered,
+}: Props) {
   const [time, setTime] = useState(() => Date.now())
   useEffect(() => {
     const update = () => setTime(Date.now())
@@ -31,9 +43,28 @@ export function Welcome({ nickname, remember, model, paired, expiresAt, privateM
   const hour = now.getHours()
   const greeting =
     hour < 5 ? '夜深了' : hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好'
-  const expired = paired && !!expiresAt && time >= expiresAt
-  const active = !expired && !!model
-  const title = expired ? '配对已到期' : paired ? '电脑已配对' : active ? '已选择模型' : '本机模式'
+  const loading = connectionPhase === 'loading'
+  const reconnecting = loading || connectionPhase === 'joining' || connectionPhase === 'offline'
+  const expired =
+    connectionPhase === 'expired' ||
+    connectionPhase === 'revoked' ||
+    (paired && !!expiresAt && time >= expiresAt)
+  const active = !expired && !!model && !reconnecting
+  const title = loading
+    ? '正在检查连接'
+    : connectionPhase === 'joining'
+      ? '正在重新连接'
+      : connectionPhase === 'offline'
+        ? '电脑暂时离线'
+        : connectionPhase === 'revoked'
+          ? '原配对已失效'
+          : expired
+            ? '配对已到期'
+            : paired
+              ? '电脑已配对'
+              : active
+                ? '已选择模型'
+                : '本机模式'
   const commands = [
     ['search', '联网搜索', '联网查资料', Globe2],
     ['entry', '记一笔', '记一笔', BookmarkPlus],
@@ -62,7 +93,19 @@ export function Welcome({ nickname, remember, model, paired, expiresAt, privateM
               <i />
               {title}
             </span>
-            <h3>{active ? model : expired ? '重新连接电脑' : '开启 AI 对话'}</h3>
+            <h3>
+              {active
+                ? model
+                : loading
+                  ? '正在打开助手'
+                  : reconnecting
+                    ? remembered
+                      ? '已记住这台电脑'
+                      : '仅本次配对'
+                    : expired
+                      ? '重新连接电脑'
+                      : '开启 AI 对话'}
+            </h3>
           </div>
           <div className="signal-art" aria-hidden="true">
             {strands.map((style, i) => (
@@ -71,14 +114,29 @@ export function Welcome({ nickname, remember, model, paired, expiresAt, privateM
           </div>
         </div>
         <p>
-          {active
-            ? privateMode
-              ? '临时对话不保存记录，也不读取个人记忆。'
-              : '直接提问，或选择「联网」查找带来源的回答。'
-            : '现在可以搜索和记账，配对电脑后还能自由对话。'}
+          {loading
+            ? '正在读取本机的连接设置。'
+            : reconnecting
+              ? remembered
+                ? '会自动重试，月簿和记忆仍可使用。可在管理连接中更新地址。'
+                : '月簿和记忆仍可使用，恢复网络后可重试。'
+              : active
+                ? privateMode
+                  ? '临时对话不保存记录，也不读取个人记忆。'
+                  : '直接提问，或选择「联网」查找带来源的回答。'
+                : '现在可以搜索和记账，配对电脑后还能自由对话。'}
         </p>
         <div className="status-buttons">
-          {!active && (
+          {reconnecting && (
+            <button
+              className="link-device"
+              disabled={loading || connectionPhase === 'joining'}
+              onClick={() => start('resume')}
+            >
+              重新连接
+            </button>
+          )}
+          {!active && !reconnecting && (
             <button className="link-device" onClick={() => start('pair')}>
               <ScanLine size={18} />
               扫码配对
@@ -91,7 +149,7 @@ export function Welcome({ nickname, remember, model, paired, expiresAt, privateM
             </button>
           )}
           <button className="model-status" onClick={() => start('settings')}>
-            {active ? '管理连接' : '连接设置'}
+            {active || reconnecting ? '管理连接' : '连接设置'}
             <ArrowUpRight size={15} />
           </button>
         </div>

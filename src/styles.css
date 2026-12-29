@@ -1,5 +1,9 @@
 /* 布局围绕一只手可操作的手机视口，键盘出现时保留发送入口。 */
 :root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --ink: #101116;
   --muted: #626573;
   --accent: #17191e;
@@ -157,7 +161,7 @@ svg {
   display: flex;
   gap: 4px;
   align-items: center;
-  padding: calc(13px + env(safe-area-inset-top)) 14px 13px 20px;
+  padding: calc(13px + var(--safe-top)) 14px 13px 20px;
   flex: none;
   min-height: 65px;
   position: relative;
@@ -250,7 +254,7 @@ nav[aria-label='主要功能'] {
   width: min(290px, calc(100% - 48px));
   height: 62px;
   padding: 0 6px;
-  margin: 8px auto max(14px, env(safe-area-inset-bottom));
+  margin: 8px auto max(14px, var(--safe-bottom));
   background: #0c0d11;
   border-radius: 40px;
   z-index: 3;
@@ -262,7 +266,7 @@ nav[aria-label='主要功能'] {
 nav[aria-label='主要功能'] > i {
   position: absolute;
   inset: 0 auto 0 6px;
-  width: calc((100% - 12px) / 5);
+  width: calc((100% - 12px) / 4);
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -902,7 +906,7 @@ h2 small {
   backdrop-filter: blur(3px);
 }
 .sheet-box {
-  padding: 0 20px calc(24px + env(safe-area-inset-bottom));
+  padding: 0 20px calc(24px + var(--safe-bottom));
   overflow-wrap: anywhere;
 }
 .sheet-head {
@@ -966,7 +970,7 @@ h2 small {
 .toast {
   position: absolute;
   left: 50%;
-  bottom: calc(96px + env(safe-area-inset-bottom));
+  bottom: calc(96px + var(--safe-bottom));
   transform: translateX(-50%);
   max-width: calc(100% - 28px);
   width: max-content;
@@ -1193,7 +1197,7 @@ h2 small {
 @media (max-height: 685px) {
   .bar {
     min-height: 53px;
-    padding-top: calc(5px + env(safe-area-inset-top));
+    padding-top: calc(5px + var(--safe-top));
     padding-bottom: 5px;
   }
   .hero h2 {
@@ -1228,7 +1232,7 @@ h2 small {
   nav[aria-label='主要功能'] {
     height: 56px;
     margin-top: 6px;
-    margin-bottom: max(9px, env(safe-area-inset-bottom));
+    margin-bottom: max(9px, var(--safe-bottom));
     width: min(268px, calc(100% - 40px));
   }
   nav[aria-label='主要功能'] > i:before {
@@ -1442,8 +1446,7 @@ h2 small {
   --tint: 94, 97, 213;
   --glow: 216, 220, 255;
 }
-.shell[data-page='ledger'],
-.shell[data-page='growth'] {
+.shell[data-page='ledger'] {
   --accent: #067d6c;
   --light: #def7ed;
   --tint: 10, 174, 143;
@@ -1799,13 +1802,13 @@ nav[aria-label='主要功能'] > i::before {
   margin-bottom: 9px;
 }
 nav[aria-label='主要功能'] {
-  width: min(328px, calc(100% - 40px));
+  width: min(298px, calc(100% - 46px));
   height: 68px;
   padding-inline: 7px;
 }
 nav[aria-label='主要功能'] > i {
   left: 7px;
-  width: calc((100% - 14px) / 5);
+  width: calc((100% - 14px) / 4);
 }
 nav[aria-label='主要功能'] > i:before {
   width: min(54px, 100%);
@@ -1905,7 +1908,7 @@ nav[aria-label='主要功能'] button[aria-current] {
   }
   nav[aria-label='主要功能'] {
     height: 60px;
-    margin: 5px auto max(9px, env(safe-area-inset-bottom));
+    margin: 5px auto max(9px, var(--safe-bottom));
   }
   nav[aria-label='主要功能'] > i:before {
     width: min(48px, 100%);

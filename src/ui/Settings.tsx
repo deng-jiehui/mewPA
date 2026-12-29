@@ -26,6 +26,7 @@ export interface Keys {
 }
 interface Props extends Screen {
   relay?: RelaySession
+  pairingState: import('./useConnection').PairedDevice
   openPair: () => void
   disconnect: () => void
   keys: Keys
@@ -42,6 +43,7 @@ export function Settings({
   close,
   reset,
   relay,
+  pairingState,
   openPair,
   disconnect,
 }: Props) {
@@ -133,8 +135,8 @@ export function Settings({
           <Cpu size={17} />
           对话模型
         </h3>
-        <ComputerPanel relay={relay} open={openPair} disconnect={disconnect} />
-        {!relay && (
+        <ComputerPanel state={pairingState} relay={relay} open={openPair} disconnect={disconnect} />
+        {!relay && !pairingState.remembered && (
           <div className="panel">
             <Toggle
               label="连接语言模型"
@@ -304,7 +306,7 @@ export function Settings({
         <div className="panel guide">
           <h3>
             <ShieldCheck size={17} />
-            mewPA · 1.2 预览版
+            mewPA · 1.3 预览版
           </h3>
           <p>
             {nativeLedger.available

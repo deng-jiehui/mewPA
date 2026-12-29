@@ -59,6 +59,12 @@ public final class WebPolicyTest {
         check(!WebPolicy.recipient("mail", "alice@test.org?bcc=other@example.com"));
         check(!WebPolicy.recipient("call", "13800138000"));
         check(!WebPolicy.recipient("mail", "first@test.org\nsecond@test.org"));
+        check(WebPolicy.safeTop(90, 132, 72) == 132);
+        check(WebPolicy.safeTop(110, 0, 72) == 110);
+        check(WebPolicy.safeTop(0, 0, 72) == 72);
+        check(WebPolicy.safeTop(54, 0, 72) == 54);
+        check(WebPolicy.safeBottom(72, 932) == 932);
+        check(WebPolicy.safeBottom(88, 0) == 88);
         System.out.println("应用来源检查通过 " + passed + " 项");
     }
 }

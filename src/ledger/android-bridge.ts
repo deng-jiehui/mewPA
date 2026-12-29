@@ -1,6 +1,19 @@
 import type { NativeReceipt } from './ledger'
 
-export type NativeStatus = { authorized: boolean; enabled: boolean; pending: number }
+export type PaymentHint = { id: string; source: 'wechat' | 'alipay'; occurredAt: string }
+export type NativeStatus = {
+  authorized: boolean
+  enabled: boolean
+  pending: number
+  connected?: boolean
+  hints?: PaymentHint[]
+  hintCount?: number
+  wechatMasked?: boolean
+  alipayMasked?: boolean
+  lastReason?: 'hint' | 'record' | 'review' | ''
+  lastSource?: 'wechat' | 'alipay' | ''
+  lastTime?: string
+}
 type Waiter = {
   resolve: (value: unknown) => void
   reject: (error: Error) => void
@@ -107,6 +120,9 @@ export const nativeLedger = Object.freeze({
   status: () => call<NativeStatus>('status'),
   setEnabled: (enabled: boolean) => call<NativeStatus>('setEnabled', { enabled }),
   openSettings: () => call<boolean>('openSettings'),
+  dismissHint: (id: string) => call<boolean>('dismissHint', { id }),
+  reconnect: () => call<boolean>('reconnectListener'),
+  openWeChat: () => call<boolean>('wechatNotifications'),
   list: () => call<NativeReceipt[]>('list'),
   ack: (ids: string[]) => call<boolean>('ack', { ids }),
   clear: () => call<boolean>('clear'),

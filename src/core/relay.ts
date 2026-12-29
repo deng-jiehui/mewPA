@@ -8,7 +8,7 @@ const trustedHost = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:trycloudflare\.co
 const codePattern = /^mew_i1_[a-zA-Z0-9_-]{43}$/
 const tokenPattern = /^mew_s1_[a-zA-Z0-9_-]{43}$/
 export type Invitation = { endpoint: string; invite: string }
-const connection = z.object({
+export const connection = z.object({
   voice: z.boolean().optional(),
   vision: z.boolean().optional(),
   expiresAt: z.number().int().positive().max(8640000000000000),
@@ -26,7 +26,7 @@ export interface RelayOptions {
   fetcher?: Fetcher
 }
 
-function checkBase(endpoint: string) {
+export function checkBase(endpoint: string) {
   const u = new URL(endpoint)
   if (!trustedHost.test(u.hostname) || endpoint !== 'https://' + u.hostname + '/v1')
     throw Error('配对地址无效')

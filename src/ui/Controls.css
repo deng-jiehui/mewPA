@@ -1,0 +1,610 @@
+/* 网页使用安全区域。安卓壳已在父容器扣除了状态栏、屏幕缺口和键盘。 */
+:root[data-shell='android'] {
+  --safe-top: 0px;
+  --safe-bottom: 0px;
+  --safe-left: 0px;
+  --safe-right: 0px;
+}
+@media (display-mode: standalone) {
+  :root:not([data-shell='android']) {
+    --safe-top: max(20px, env(safe-area-inset-top, 0px));
+  }
+}
+body {
+  padding-inline: var(--safe-left) var(--safe-right);
+}
+.shell {
+  --ios-shadow: 0 1px 2px #1e2b4509, 0 5px 15px #1e2b4507;
+  --ios-fill: rgba(115, 115, 141, 0.09);
+  --ios-divider: rgba(55, 55, 75, 0.12);
+  --card-surface: rgba(255, 255, 255, 0.82);
+}
+.shell > .bar,
+.subscreen > .bar {
+  padding-top: calc(var(--safe-top) + 9px);
+  padding-bottom: 9px;
+}
+.bar .brand {
+  width: 36px;
+  height: 36px;
+}
+.bar .icon-btn,
+.sheet .icon-btn,
+.ml-page .ml-dialog-head button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--ink);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.87) 55%, transparent 57%);
+}
+.bar .icon-btn:active,
+.sheet .icon-btn:active {
+  background: var(--light);
+}
+.bar .icon-btn svg,
+.sheet .icon-btn svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.75;
+}
+.bar .text-btn,
+.sheet .text-btn,
+.ml-page .ml-title > button,
+.section-title .text-btn,
+.text-btn {
+  min-height: 44px;
+  min-width: 44px;
+}
+.bar .text-btn {
+  padding-inline: 12px;
+  min-height: 44px;
+  border-radius: 24px;
+  background: var(--accent);
+  color: white;
+}
+.sheet,
+.ml-page .ml-sheet {
+  max-height: calc(100dvh - var(--safe-top) - 12px);
+  border-radius: 30px 30px 0 0;
+  box-shadow: 0 -6px 48px #17203e12;
+}
+.sheet-head:before,
+.ml-dialog-head:before {
+  content: '';
+  position: absolute;
+  width: 36px;
+  height: 4px;
+  top: 7px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #d5d6dc;
+}
+.sheet-head,
+.ml-page .ml-dialog-head {
+  min-height: 70px;
+  padding-top: 9px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(18px);
+}
+.ml-page .ml-dialog-head {
+  position: relative;
+}
+.sheet-head .icon-btn,
+.ml-page .ml-dialog-head button {
+  color: #565865;
+  background: radial-gradient(circle, #ececf1 49%, transparent 51%);
+  flex: none;
+}
+.shell .primary,
+.shell .soft-btn,
+.shell .status-buttons .link-device,
+.shell .model-status,
+.shell .ml-page :is(.ml-primary, .ml-soft, .ml-danger),
+.shell .scan-choices button,
+.shell .action-row button,
+.shell .source-toggle,
+.shell .ml-page .ml-notice,
+.shell .ml-page .ml-dismiss,
+.shell .ml-page .ml-fill,
+.shell .receipt-mode {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.35;
+  border-radius: 999px;
+  padding: 10px 16px;
+  font-weight: 580;
+  letter-spacing: -0.15px;
+  gap: 6px;
+}
+.shell .primary,
+.shell .ml-page :is(.ml-primary, .ml-danger) {
+  min-height: 48px;
+  font-size: 16px;
+}
+.shell .primary:not(.danger),
+.shell .ml-page .ml-primary,
+.shell .status-buttons .link-device,
+.shell .scan-choices .scan-now {
+  background: var(--accent);
+  border: 1px solid transparent;
+  box-shadow:
+    0 3px 10px rgba(var(--tint), 0.12),
+    inset 0 1px 0 #fff2;
+  color: #fff;
+}
+.shell .ml-page .ml-soft.ml-stop {
+  color: var(--red);
+  background: #fff0f1;
+}
+.shell .primary.danger,
+.shell .ml-danger {
+  background: #c43a47;
+  color: #fff;
+}
+.shell .soft-btn:not(.red),
+.shell .action-row button:not(.red, .emphasis),
+.shell .source-toggle,
+.shell .model-status,
+.shell .ml-page .ml-soft,
+.shell .ml-page .ml-fill {
+  background: var(--light);
+  color: var(--accent);
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+.shell .soft-btn.red,
+.shell .action-row button.red {
+  background: #fff0f1;
+  color: var(--red);
+}
+.shell .status-buttons {
+  gap: 9px;
+  margin: 0;
+}
+.shell .status-buttons button {
+  flex: 1;
+  white-space: nowrap;
+}
+.shell .model-status {
+  color: var(--ink);
+  background: var(--ios-fill);
+}
+.shell .scan-choices button {
+  font-size: 14px;
+  padding-inline: 10px;
+}
+.shell .soft-btn,
+.shell .ml-soft,
+.shell .ml-fill,
+.shell .ml-dismiss {
+  font-size: 14px;
+}
+.shell .action-row button {
+  font-size: 13px;
+}
+.shell .chip,
+.shell .chips button {
+  min-height: 42px;
+  border-radius: 22px;
+}
+.shell .chips:not(.wrap) button {
+  padding-block: 8px;
+}
+.shell .research > .chips:first-of-type,
+.ml-page .ml-tabs {
+  padding: 3px;
+  background: rgba(110, 112, 135, 0.11);
+  border: 0;
+  border-radius: 15px;
+  gap: 1px;
+  display: flex;
+  align-items: center;
+}
+.shell .research > .chips:first-of-type button,
+.ml-page .ml-tabs button {
+  color: #56596a;
+  background: none;
+  box-shadow: none;
+  flex: 1;
+  min-height: 42px;
+  border: 0;
+  border-radius: 12px;
+  padding: 6px;
+  font-weight: 530;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.shell .research > .chips:first-of-type button.selected,
+.ml-page .ml-tabs button[aria-pressed='true'] {
+  color: var(--ink);
+  background: #fff;
+  box-shadow:
+    0 1px 4px #16204b1e,
+    0 0.5px 1px #17213f14;
+  font-weight: 670;
+}
+.shell .ml-page .ml-tabs button:nth-child(3) {
+  flex: 1.3;
+}
+.shell .chips button.selected:not(:disabled) {
+  font-weight: 630;
+}
+.shell .switch-row {
+  min-height: 56px;
+}
+.switch-row + .switch-row {
+  border-top: 1px solid var(--ios-divider);
+}
+.shell .switch-dot {
+  width: 50px;
+  height: 30px;
+  background: #d8d9e0;
+  padding: 0;
+  box-shadow: inset 0 0 0 1px #00000004;
+  transition: background 0.2s ease;
+}
+.shell .switch-row[aria-checked='true'] .switch-dot {
+  background: #10a887;
+  box-shadow: none;
+  padding: 0;
+}
+.shell .switch-dot::after {
+  width: 26px;
+  height: 26px;
+  top: 2px;
+  left: 2px;
+  box-shadow:
+    0 2px 5px #121c3b33,
+    0 1px 1px #17203810;
+  transition: transform 0.27s cubic-bezier(0.2, 0.87, 0.3, 1.2);
+}
+.shell .switch-row[aria-checked='true'] .switch-dot::after {
+  transform: translateX(20px);
+}
+.shell .switch-dot svg {
+  display: none;
+}
+.shell .line-link,
+.shell .ml-page .ml-line,
+.shell .ml-page .ml-link {
+  min-height: 49px;
+}
+.shell .line-link,
+.shell .ml-page .ml-link,
+.shell .ml-page .ml-line,
+.shell .switch-row {
+  transition:
+    background-color 0.18s,
+    color 0.18s,
+    opacity 0.18s;
+  border-radius: 0;
+}
+.shell .line-link:active,
+.shell .switch-row:active,
+.shell .ml-page .ml-line:active,
+.shell .library-item:active {
+  background: #6567820d;
+}
+.shell .tool-grid button {
+  border-radius: 18px;
+}
+.shell .actions button {
+  border-radius: 24px;
+  min-width: 44px;
+  min-height: 44px;
+}
+.shell .composer-tool,
+.shell .compose-actions .send,
+.shell .temporary,
+.shell .compose-actions .mode {
+  min-height: 44px;
+  min-width: 44px;
+}
+.shell .compose-actions button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.shell .composer-tool {
+  border-radius: 50%;
+}
+.shell .actions button:active,
+.shell .icon-btn:active {
+  background-color: var(--light);
+}
+.shell .temporary.on {
+  background: var(--light);
+}
+.shell .composer {
+  border-radius: 26px;
+  box-shadow:
+    0 3px 15px #3035510c,
+    inset 0 0 0 1px #ffffffd4;
+}
+.shell .composer:focus-within {
+  box-shadow:
+    0 0 0 1px rgba(var(--tint), 0.41),
+    0 6px 24px #4756a915;
+}
+.shell .quick button {
+  font-weight: 530;
+}
+.shell .quick button svg {
+  border-radius: 16px;
+}
+.shell .assistant-status {
+  border-radius: 24px;
+  background: linear-gradient(130deg, #ffffffef, #ffffffe0 52%, var(--light));
+}
+.shell .panel,
+.shell .ml-card {
+  border-radius: 20px;
+  background: var(--card-surface);
+  box-shadow: var(--ios-shadow);
+}
+.shell .panel.result .answer-body {
+  line-height: 1.72;
+}
+.shell .search-field,
+.shell .form-line input,
+.shell .ml-page .ml-search {
+  border-radius: 15px;
+}
+.shell .ml-page .ml-sheet .ml-primary {
+  color: white;
+}
+.shell .ml-page .ml-month button {
+  min-width: 44px;
+}
+.shell .ml-page .ml-month button:not(:nth-child(2)) {
+  color: var(--accent);
+}
+.shell .ml-page .ml-month button:nth-child(2) {
+  min-height: 40px;
+  border-radius: 22px;
+  font-weight: 580;
+}
+.shell .ml-page .ml-legend {
+  min-height: 42px;
+}
+.shell .remember-line {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 54px;
+  font-weight: 590;
+  font-size: 14px;
+}
+.remember-line input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+}
+.remember-line small {
+  display: block;
+  font-size: 12px;
+  margin-top: 2px;
+}
+.personal-library .library-title {
+  margin: 6px 2px 14px;
+  align-items: center;
+}
+.personal-library .library-title h2 {
+  font-size: 25px;
+  letter-spacing: -0.75px;
+  margin: 0;
+}
+.library-title > div > small {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+}
+.personal-library .library-title .text-btn {
+  background: var(--accent);
+  color: white;
+  padding: 9px 16px;
+  border-radius: 24px;
+}
+.personal-library .library-controls {
+  padding: 0 16px;
+}
+.personal-library .switch-row {
+  min-height: 66px;
+}
+.library-search {
+  margin-top: 18px;
+  min-height: 44px;
+}
+.library-chips {
+  margin: 12px -3px;
+  padding-inline: 3px;
+}
+.library-chips button {
+  flex: none;
+}
+.personal-library .library-rows {
+  margin: 0;
+  padding: 0 16px;
+}
+.library-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 86px;
+  padding: 11px 0;
+  text-align: left;
+}
+.library-item + .library-item {
+  border-top: 1px solid var(--ios-divider);
+}
+.library-symbol {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--light);
+  color: var(--accent);
+  border-radius: 13px;
+  flex: none;
+}
+.library-symbol.preference {
+  background: #dcf5ec;
+  color: #098370;
+}
+.library-symbol svg {
+  width: 19px;
+  height: 19px;
+}
+.library-item > svg {
+  flex: none;
+  color: #999ca7;
+}
+.library-copy {
+  flex: 1;
+  min-width: 0;
+}
+.library-copy small,
+.library-copy b {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.library-copy small {
+  font-size: 12px;
+  line-height: 1.45;
+}
+.library-copy b {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 3px 0;
+}
+.rule-progress {
+  display: block;
+  width: 100%;
+  height: 3px;
+  background: #e5e8ed;
+  border-radius: 6px;
+  margin: 8px 0 0;
+}
+.rule-progress span {
+  display: block;
+  background: #11a286;
+  height: 100%;
+  border-radius: inherit;
+}
+.personal-library .learning-info {
+  margin: 15px auto;
+}
+.learning-info summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--accent);
+}
+.shell .link-device,
+.shell button,
+.shell a {
+  touch-action: manipulation;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shell button:not(:disabled),
+  .shell a {
+    transition:
+      background-color 0.18s ease,
+      color 0.18s ease,
+      opacity 0.15s ease,
+      transform 0.18s cubic-bezier(0.2, 0.8, 0.35, 1),
+      box-shadow 0.18s;
+  }
+  .shell button:not(:disabled):active {
+    transform: scale(0.965);
+    opacity: 0.78;
+  }
+  .shell .line-link:not(:disabled):active,
+  .shell .switch-row:not(:disabled):active,
+  .shell .library-item:not(:disabled):active {
+    transform: scale(0.99);
+  }
+  .shell .library-item {
+    animation: panel-in 0.27s ease-out both;
+  }
+}
+@media (max-width: 410px) {
+  .shell .compose-actions {
+    gap: 4px;
+  }
+  .shell .compose-actions .mode,
+  .shell .compose-actions .temporary {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 379px) {
+  .shell .compose-actions .temporary svg {
+    display: none;
+  }
+}
+@media (max-width: 345px) {
+  .shell .composer {
+    padding-inline: 9px;
+  }
+  .shell .compose-actions .mode svg:first-child {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .bar .brand {
+    width: 30px;
+    height: 30px;
+    margin-right: 3px;
+  }
+  .bar .icon-btn {
+    height: 44px;
+    width: 44px;
+  }
+  .shell .bar {
+    gap: 1px;
+    padding-left: 12px;
+    padding-right: 10px;
+  }
+  .shell .compose-actions {
+    gap: 3px;
+  }
+  .shell .compose-actions .mode,
+  .shell .temporary {
+    padding-inline: 6px;
+  }
+  .shell .status-buttons button {
+    font-size: 13px;
+    padding-inline: 9px;
+  }
+  .shell .soft-btn,
+  .shell .primary,
+  .shell .ml-page :is(.ml-primary, .ml-soft) {
+    padding-inline: 12px;
+    font-size: 14px;
+  }
+  .shell .scan-choices button {
+    font-size: 13px;
+    padding-inline: 7px;
+  }
+  .personal-library .library-title h2 {
+    font-size: 22px;
+  }
+}
+@media (max-height: 665px) {
+  .shell > .bar,
+  .subscreen > .bar {
+    padding-top: calc(var(--safe-top) + 5px);
+    padding-bottom: 5px;
+  }
+  .shell.home .welcome {
+    min-height: 100%;
+    padding-top: 4px;
+  }
+}

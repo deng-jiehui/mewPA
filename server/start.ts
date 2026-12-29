@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
+import { protectedWriter, retryDelay } from './connection'
 import { issueInvite } from './access'
 import { offlineVoice } from './voice/recognize'
 import { buildPhone } from './phone'
@@ -31,8 +32,7 @@ async function main() {
   console.log('图片已启用 · 本机语音转写' + (transcribe ? '已启用' : '未安装'))
   const location = await app.listen({ port: 0, host: '127.0.0.1' })
   const port = Number(new URL(location).port)
-  const save = (file: string, data: string | Buffer) =>
-    writeFile(join(folder, file), data, { mode: 0o600 })
+  const save = protectedWriter(folder)
   let running = true,
     child: ChildProcess | undefined,
     failures = 0
@@ -99,26 +99,28 @@ async function main() {
           await save('pairing.html', card.html)
           await save('pairing.png', card.png)
           await note('ready')
-          console.log('请在电脑上打开试用目录中的 pairing.html。请勿分享，按 Ctrl+C 可立即停止。')
+          if (!failures)
+            console.log('请在电脑上打开试用目录中的 pairing.html。请勿分享，按 Ctrl+C 可立即停止。')
         })
         .catch(() => {
           void end('failed')
         })
     })
-    current.once('error', () => void end('failed'))
+    current.once('error', () => console.warn('隧道暂时不可用，将在本次试用期内继续重试。'))
     current.once('close', () => {
       clearTimeout(startup)
       lines.close()
       if (!running || current !== child) return
       child = undefined
       void note('connecting').catch(() => {})
-      if (published) failures = 0
-      if (++failures > 6) {
-        void end('failed')
+      failures = published ? 1 : failures + 1
+      const delay = retryDelay(failures, settings.expiresAt)
+      if (!delay) {
+        void end('stopped')
         return
       }
-      // 免费隧道重连后地址可能变更。保持同一个本机服务和原有到期时间。
-      retry = setTimeout(connect, Math.min(30000, 1500 * 2 ** (failures - 1)))
+      // 网络长时间中断时也只重启隧道，不丢弃已配对的设备。
+      retry = setTimeout(connect, delay)
     })
   }
   connect()

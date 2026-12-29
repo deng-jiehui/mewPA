@@ -19,6 +19,15 @@ final class WebPolicy {
         return url != null && (url.equals(INDEX) || url.startsWith(INDEX + "#"));
     }
 
+    static int safeTop(int status, int cutout, int fallback) {
+        int inset = Math.max(status, cutout);
+        return inset > 0 ? inset : Math.max(0, fallback);
+    }
+
+    static int safeBottom(int nav, int keyboard) {
+        return Math.max(nav, keyboard);
+    }
+
     static boolean allowCamera(String page, String origin, String[] resources) {
         return isPage(page) && (ORIGIN.equals(origin) || (ORIGIN + "/").equals(origin))
                 && resources != null && resources.length == 1

@@ -10,7 +10,6 @@ import {
   ChevronRight,
   CirclePlus,
   Compass,
-  Flower2,
   Globe2,
   History,
   LockKeyhole,
@@ -36,18 +35,20 @@ const LedgerPage = lazy(() =>
 )
 import { Empty, IconButton, Sheet, errorMessage, type Page, when } from './ui/kit'
 import { ResponseView, SourceLink } from './ui/Turns'
-import { Memories, Growth } from './ui/Personal'
+const Memories = lazy(() => import('./ui/Personal').then((module) => ({ default: module.Memories })))
 import { Settings, type Keys } from './ui/Settings'
 import { PairSheet } from './ui/Pairing'
 import { Welcome } from './ui/Welcome'
 import { tapDown, tapClick } from './ui/touch'
-import { consumePair, relayCall, type Invitation, type RelaySession } from './core/relay'
+import { consumePair, type Invitation } from './core/relay'
+import { useConnection } from './ui/useConnection'
 import type { LedgerState } from './ledger/ledger'
 import type { DeviceAction } from './actions/device'
 import { DeviceEditor, DraftCard } from './ui/DeviceEditor'
 import { LedgerCard } from './ui/LedgerCard'
 import './styles.css'
 import './ui/Actions.css'
+import './ui/Controls.css'
 const Toolkit = lazy(() => import('./ui/Toolkit').then((m) => ({ default: m.Toolkit })))
 const Photo = lazy(() => import('./ui/Toolkit').then((m) => ({ default: m.Photo })))
 const Voice = lazy(() => import('./ui/Voice').then((m) => ({ default: m.Voice })))
@@ -60,14 +61,12 @@ const tabs = [
   ['web', '搜索', Compass],
   ['ledger', '月簿', Wallet],
   ['memory', '记忆', Brain],
-  ['growth', '成长', Flower2],
 ] as const
 const pageName: Record<Page, string> = {
   chat: 'mewPA',
   web: '联网搜索',
-  memory: '个人记忆',
+  memory: '我的',
   ledger: '月簿',
-  growth: '成长',
 }
 const modes: Record<Mode, [string, string, typeof Sparkles]> = {
   auto: ['自动', '按问题选择本机、搜索或已连接的模型', Sparkles],
@@ -75,7 +74,10 @@ const modes: Record<Mode, [string, string, typeof Sparkles]> = {
   deep: ['深搜', '拆分子问题，优先核对多个来源', ScanSearch],
   local: ['仅本机', '不连接模型或检索服务', LockKeyhole],
 }
-const pageFromHash = () => tabs.find((t) => t[0] === location.hash.slice(1))?.[0] ?? 'chat'
+const pageFromHash = () =>
+  location.hash === '#growth'
+    ? 'memory'
+    : (tabs.find((t) => t[0] === location.hash.slice(1))?.[0] ?? 'chat')
 const newKeys = () => ({ modelKey: '', searchKey: '' })
 export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const [v, setV] = useState(initial)
@@ -94,7 +96,6 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const [transient, setTransient] = useState<Turn[]>([])
   const [privateMode, setPrivate] = useState(false)
   const [credentials, setKeys] = useState<Keys>(newKeys)
-  const [relay, setRelay] = useState<RelaySession>()
   const [pairing, setPairing] = useState<Invitation | true | 'scan' | undefined>(() =>
     consumePair(new URL(location.href), (p) => history.replaceState(null, '', p)),
   )
@@ -155,6 +156,9 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setMessage(''), 2900)
   }, [])
+  const device = useConnection(!!pairing, toast)
+  const relay = device.relay
+  const restoring = !relay && (device.remembered || device.phase === 'loading')
   const refresh = useCallback(
     () =>
       db
@@ -192,8 +196,13 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   }, [refresh])
   useEffect(() => {
     let syncing = false
+    let again = false
     const sync = async () => {
-      if (document.hidden || syncing || !nativeLedger.available) return
+      if (document.hidden || !nativeLedger.available) return
+      if (syncing) {
+        again = true
+        return
+      }
       syncing = true
       try {
         const answer = (await invoke('sync', {})) as { added: number }
@@ -202,6 +211,10 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         toast('支付通知暂未同步，稍后可在月簿重试')
       } finally {
         syncing = false
+        if (again) {
+          again = false
+          void sync()
+        }
       }
     }
     const active = () => {
@@ -280,18 +293,13 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     else if (action === 'memory') navigate('memory')
   }
   const common = { v, change, toast }
-  function disconnect() {
-    if (!relay) return
-    const last = relay
+  async function disconnect(erase = false) {
     resetMedia()
-    setRelay(undefined)
     controller.current?.abort()
     setId(uid())
     setTransient([])
     setWebTurn(undefined)
-    void relayCall({ relay: last }, 'disconnect', {}).catch(() =>
-      toast('本机已断开。电脑暂时不可达，再次配对可撤销旧会话。'),
-    )
+    await device.forget(erase)
   }
   async function send(raw: string, kind: Mode = mode, web = false, attachments = false) {
     const selected = attachments && !web ? pictures : []
@@ -316,7 +324,8 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     if (web) setWebTurn(undefined)
     else setInput('')
     try {
-      const result = await runAgent(v, q, {
+      const selectedVault = restoring ? { ...v, settings: { ...v.settings, useModel: false } } : v
+      const result = await runAgent(selectedVault, q, {
         mode: kind,
         ...(relay ? { relay } : keys),
         chat: target,
@@ -330,6 +339,8 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         ledger: (text, date) => ledger.answer(account, text, date),
       })
       if (request.signal.aborted) return
+      if (relay && (result.turn.trace.method === 'unavailable' || result.turn.action === 'settings'))
+        void device.check()
       if (!result.volatile || result.write) {
         const saved = await change((s) => {
           if (start !== s.revision) throw Error('本机资料已更新，请重新发送')
@@ -373,6 +384,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       )
   }
   function start(kind: string) {
+    if (kind === 'resume') void device.check()
     if (kind === 'search') navigate('web')
     if (kind === 'pair') setPairing('scan')
     if (kind === 'settings') setPanel('settings')
@@ -398,7 +410,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       }
       await ledger.purge(account)
       const next = await db.reset()
-      disconnect()
+      await disconnect(true)
       broadcaster.current?.postMessage(next.revision)
       setKeys(newKeys())
       setWebTurn(undefined)
@@ -470,6 +482,8 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                 remember={v.settings.memory}
                 privateMode={privateMode}
                 paired={!!relay}
+                connectionPhase={device.phase}
+                remembered={device.remembered}
                 expiresAt={relay?.expiresAt}
                 model={relay?.model || (v.settings.useModel ? v.settings.model : '')}
               />
@@ -872,8 +886,17 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           )}
         </div>
       )}
-      {page === 'memory' && <Memories {...common} />}
-      {page === 'growth' && <Growth {...common} />}
+      {page === 'memory' && (
+        <Suspense
+          fallback={
+            <div className="page body-pad" role="status">
+              正在打开记忆与偏好…
+            </div>
+          }
+        >
+          <Memories {...common} />
+        </Suspense>
+      )}
       {page === 'ledger' && (
         <Suspense
           fallback={
@@ -976,13 +999,12 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           initial={typeof pairing === 'object' ? pairing : undefined}
           autoScan={pairing === 'scan'}
           close={() => setPairing(undefined)}
-          connected={(connection) => {
-            setRelay(connection)
+          connected={async (session, invite, remember) => {
+            if (!(await device.accept(session, invite, remember))) return
             setPairing(undefined)
             setSearchText('')
             setWebTurn(undefined)
             newChat()
-            toast('电脑已配对，可以开始对话了')
           }}
         />
       )}
@@ -993,7 +1015,8 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           saveKeys={setKeys}
           relay={relay}
           openPair={() => setPairing(true)}
-          disconnect={disconnect}
+          pairingState={device}
+          disconnect={() => void disconnect()}
           close={() => {
             setPanel(undefined)
             setWebTurn(undefined)

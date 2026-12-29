@@ -418,8 +418,8 @@
   }
 }
 
-.shell > .toast {
-  top: calc(63px + env(safe-area-inset-top));
+.shell[data-page='chat'] > .toast {
+  top: calc(63px + var(--safe-top));
   bottom: auto;
 }
 @media (max-width: 355px) {

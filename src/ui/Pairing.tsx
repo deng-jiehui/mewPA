@@ -21,8 +21,9 @@ export function PairSheet({
   initial?: Invitation
   autoScan?: boolean
   close: () => void
-  connected: (s: RelaySession) => void
+  connected: (s: RelaySession, invite: string, remember: boolean) => Promise<void>
 }) {
+  const [remember, setRemember] = useState(true)
   const [link, setLink] = useState('')
   const [scanned, setScanned] = useState(initial)
   const invite = scanned ?? parsePair(link)
@@ -39,7 +40,7 @@ export function PairSheet({
     setError('')
     try {
       const result = await pairPhone(invite, fetch, controller.signal)
-      if (!controller.signal.aborted) connected(result)
+      if (!controller.signal.aborted) await connected(result, invite.invite, remember)
     } catch (reason) {
       if (!controller.signal.aborted) setError(relayMessage(reason))
     } finally {
@@ -127,10 +128,21 @@ export function PairSheet({
       )}
       {invite && (
         <>
+          <label className="remember-line">
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(e) => setRemember(e.target.checked)}
+              disabled={waiting}
+            />
+            <span>
+              在此设备记住配对<small>有效期内自动连接。公用设备请取消勾选。</small>
+            </span>
+          </label>
           <button className="primary" type="button" onClick={pair} disabled={!invite || waiting}>
             {waiting ? '正在连接…' : '确认配对'}
           </button>
-          <p className="fine pair-foot">只在当前页面生效，刷新后可重新扫码。</p>
+          <p className="fine pair-foot">中转站密钥只留在电脑上。</p>
         </>
       )}
     </Sheet>
@@ -138,14 +150,17 @@ export function PairSheet({
 }
 
 export function ComputerPanel({
+  state,
   relay,
   open,
   disconnect,
 }: {
+  state: import('./useConnection').PairedDevice
   relay?: RelaySession
   open: () => void
   disconnect: () => void
 }) {
+  const [address, setAddress] = useState('')
   const [checking, setChecking] = useState(false)
   const [checked, setChecked] = useState(false)
   const [error, setError] = useState('')
@@ -155,6 +170,56 @@ export function ComputerPanel({
     const clock = window.setInterval(() => setNow(Date.now()), 30000)
     return () => window.clearInterval(clock)
   }, [relay])
+  if (state.phase === 'removing')
+    return (
+      <div className="panel pair-info" role="status">
+        正在断开已配对电脑…
+      </div>
+    )
+  if (!relay && state.remembered)
+    return (
+      <div className="panel pair-info">
+        <b>{state.phase === 'joining' ? '正在恢复连接' : '已记住电脑 · 暂未连通'}</b>
+        <p className="fine">
+          电脑在线后会自动重试。若临时网址已变更，可在电脑上打开原配对卡，输入二维码下方的主机名。
+        </p>
+        <button
+          className="soft-btn"
+          disabled={state.phase === 'joining'}
+          onClick={() => void state.check()}
+        >
+          重新连接
+        </button>
+        <details className="extra">
+          <summary>更新电脑地址</summary>
+          <label className="form-line">
+            临时主机名
+            <input
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              inputMode="url"
+            />
+          </label>
+          <button
+            type="button"
+            className="soft-btn"
+            onClick={() => void state.check(address)}
+            disabled={!address.trim() || state.phase === 'joining'}
+          >
+            验证并更新
+          </button>
+        </details>
+        <button className="line-link" onClick={open}>
+          <ScanLine size={16} />
+          重新扫码配对
+        </button>
+        <button className="line-link red" onClick={disconnect}>
+          忘记这台电脑
+        </button>
+      </div>
+    )
   if (!relay)
     return (
       <div className="panel">
@@ -184,6 +249,7 @@ export function ComputerPanel({
       setChecked(true)
     } catch (e) {
       setError(relayMessage(e))
+      void state.check()
     } finally {
       setChecking(false)
     }
@@ -228,7 +294,10 @@ export function ComputerPanel({
         {until} 到期 · {new URL(relay.endpoint).hostname}
       </p>
       <p className="fine">
-        对话和搜索不限次数，上游服务可能按实际用量收费。配对期间暂停直连设置，刷新页面后需重新扫码。
+        {state.remembered
+          ? '已在本机记住配对，重新打开应用时会自动连接。断开会移除本机凭证。'
+          : '仅本次连接。重新扫码时可选记住设备。'}
+        对话和检索不限次数，上游可能计费。
       </p>
       {error && (
         <p className="notice" role="alert">

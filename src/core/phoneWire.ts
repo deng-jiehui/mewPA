@@ -64,12 +64,21 @@ export function phoneTransport(endpoint: string, key: CryptoKey, network: Fetche
       payload: JSON.parse(init.body),
     })
     const result = await readJSON(
-      network,
+      async (input, options) => {
+        const response = await network(input, options)
+        // 只有通过认证的电脑回包才能撤销配对。隧道自身的错误不应清空手机上的授权。
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => {})
+          throw Error('隧道暂不可用')
+        }
+        return response
+      },
       endpoint + '/phone',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ frame }),
+        ...(operation === 'disconnect' ? { keepalive: true } : {}),
       },
       init.signal ?? undefined,
       55000,

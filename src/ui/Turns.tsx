@@ -272,7 +272,7 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
       </div>
       {sheet === 'habit' && (
         <Sheet title="下次怎么回答？" onClose={() => setSheet(undefined)}>
-          <p className="fine">只在「{topics[t.topic]}」场景试用，可在成长页回退。</p>
+          <p className="fine">只在「{topics[t.topic]}」场景试用，可在「记忆 → 偏好」中回退。</p>
           {(Object.keys(habits) as Habit[])
             .filter((h) => supports(t.topic, h))
             .map((h) => (

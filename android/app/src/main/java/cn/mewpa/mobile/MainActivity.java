@@ -18,6 +18,8 @@ import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -74,16 +76,35 @@ public final class MainActivity extends Activity {
         browser = new WebView(this);
         browser.setBackgroundColor(Color.rgb(245, 246, 240));
         browser.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        // 让父容器裁出可用区域。WebView 自己的 padding 并不可靠地改变网页视口。
+        FrameLayout safeRoot = new FrameLayout(this);
+        safeRoot.setBackgroundColor(Color.rgb(249, 249, 251));
+        safeRoot.addView(browser, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
-            browser.setOnApplyWindowInsetsListener((v, insets) -> {
-                android.graphics.Insets bounds = insets.getInsets(WindowInsets.Type.systemBars()
-                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                v.setPadding(bounds.left, bounds.top, bounds.right, bounds.bottom);
-                return WindowInsets.CONSUMED;
+            safeRoot.setOnApplyWindowInsetsListener((view, insets) -> {
+                int barsType = WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout();
+                android.graphics.Insets bars = insets.getInsetsIgnoringVisibility(barsType);
+                android.graphics.Insets keyboard = insets.getInsets(WindowInsets.Type.ime());
+                int cutout = insets.getDisplayCutout() == null ? 0 : insets.getDisplayCutout().getSafeInsetTop();
+                int fallback = Math.round(24 * view.getResources().getDisplayMetrics().density);
+                view.setPadding(Math.max(bars.left, keyboard.left), WebPolicy.safeTop(bars.top, cutout, fallback),
+                        Math.max(bars.right, keyboard.right), WebPolicy.safeBottom(bars.bottom, keyboard.bottom));
+                return new WindowInsets.Builder(insets)
+                        .setInsets(barsType | WindowInsets.Type.ime(), android.graphics.Insets.NONE)
+                        .setInsetsIgnoringVisibility(barsType, android.graphics.Insets.NONE)
+                        .setDisplayCutout(null).build();
             });
         }
-        setContentView(browser);
+        setContentView(safeRoot);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController chrome = getWindow().getInsetsController();
+            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if (chrome != null) chrome.setSystemBarsAppearance(light, light);
+            safeRoot.requestApplyInsets();
+        }
         WebSettings settings = browser.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -93,7 +114,7 @@ public final class MainActivity extends Activity {
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.2");
+        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.3");
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
         WebView.setWebContentsDebuggingEnabled(false);
         browser.setWebViewClient(new WebViewClient() {
@@ -298,6 +319,28 @@ public final class MainActivity extends Activity {
                 dictate(id);
             } else if (method.equals("readText")) {
                 speak(id, args.optString("text"));
+            } else if (method.equals("wechatNotifications")) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, PaymentParser.WECHAT));
+                    reply(id, true, null);
+                } catch (RuntimeException unavailable) {
+                    reply(id, null, "请在系统设置中查看微信的通知权限");
+                }
+            } else if (method.equals("reconnectListener")) {
+                if (!queue.authorized() || queue.enabledAt() <= 0L) {
+                    reply(id, null, "请先开启采集并授予通知访问权限");
+                    return;
+                }
+                try {
+                    if (!PaymentListener.connected()) {
+                        android.service.notification.NotificationListenerService.requestRebind(
+                                new android.content.ComponentName(this, PaymentListener.class));
+                    }
+                    reply(id, true, null);
+                } catch (RuntimeException unavailable) {
+                    reply(id, null, "请在通知访问设置中重新授权");
+                }
             } else if (method.equals("openSettings")) {
                 boolean opened = openSettings();
                 reply(id, opened, opened ? null : "请在系统设置中打开“通知使用权”");
@@ -305,7 +348,7 @@ public final class MainActivity extends Activity {
                 new AlertDialog.Builder(this)
                         .setTitle("授权mewPA访问支付通知？")
                         .setMessage("系统通知使用权覆盖设备通知。mewPA仅在本机筛选微信和支付宝发来的明确支付提醒，"
-                                + "跳过聊天、验证码及其他应用，不上传。可能漏记，请定期导入官方账单。可在mewPA设置中随时停用。")
+                                + "不保存聊天和通知原文。隐藏内容只标记状态，明确的付款提示可手动补全。不会发起支付。可随时停用。")
                         .setPositiveButton("同意并继续", (dialog, which) -> setEnabled(id, true))
                         .setNegativeButton("取消", (dialog, which) -> reply(id, null, "未开启采集"))
                         .setOnCancelListener(dialog -> reply(id, null, "未开启采集"))
@@ -351,6 +394,7 @@ public final class MainActivity extends Activity {
                 case "list": reply(id, queue.list(), null); return;
                 case "ack": queue.acknowledge(args.getJSONArray("ids")); break;
                 case "clear": queue.clear(); break;
+                case "dismissHint": queue.dismissHint(args.getString("id")); break;
                 default: reply(id, null, "设备不支持该操作"); return;
             }
             reply(id, true, null);
@@ -518,6 +562,9 @@ public final class MainActivity extends Activity {
         super.onResume();
         active = new WeakReference<>(this);
         browser.onResume();
+        if (WebPolicy.isPage(browser.getUrl())) {
+            browser.evaluateJavascript("window.dispatchEvent(new Event('mew-resume'))", null);
+        }
         signalNotifications();
     }
 

@@ -1,0 +1,131 @@
+import { EncryptJWT, jwtDecrypt } from 'jose'
+import { z } from 'zod'
+import { type Fetcher, NetworkError } from './http'
+import { channelKey, phoneTransport } from './phoneWire'
+import { checkBase, connection, type RelaySession, relayCall } from './relay'
+
+export type SavedDevice = { id: string; key: CryptoKey; box: string }
+const stamp = 'mewpa-remember-v1'
+const data = connection.extend({
+  token: z.string().regex(/^mew_s1_[\w-]{43}$/),
+  endpoint: z.string(),
+  since: z.number().int().nonnegative(),
+})
+
+// 配对信息另库存放，不进入用户资料、聊天记录、迁移文件或网页缓存。
+function transact(
+  operation: 'get' | 'put' | 'forget',
+  record?: SavedDevice,
+  expected?: string,
+): Promise<SavedDevice | undefined> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('mewpa-pairing', 1)
+    request.onupgradeneeded = () => request.result.createObjectStore('trusted')
+    request.onerror = () => reject(request.error)
+    request.onblocked = () => reject(Error('配对资料暂时被占用'))
+    request.onsuccess = () => {
+      const db = request.result
+      const tx = db.transaction('trusted', operation === 'get' ? 'readonly' : 'readwrite')
+      const store = tx.objectStore('trusted')
+      const read = store.get('current')
+      let result: SavedDevice | undefined
+      read.onsuccess = () => {
+        result = read.result
+        if (operation === 'get' || (expected !== undefined && result?.id !== expected)) return
+        try {
+          if (operation === 'put' && record) store.put(record, 'current')
+          else if (operation === 'forget') store.delete('current')
+          result = record
+        } catch {
+          tx.abort()
+        }
+      }
+      tx.oncomplete = () => {
+        db.close()
+        resolve(result)
+      }
+      tx.onabort = () => {
+        db.close()
+        reject(tx.error ?? Error('设备不支持保存安全配对信息'))
+      }
+    }
+  })
+}
+export const readDevice = () => transact('get')
+export async function removeDevice(expected?: string) {
+  await transact('forget', undefined, expected)
+}
+async function protect(
+  session: RelaySession,
+  key: CryptoKey,
+  id: string,
+  origin: string,
+): Promise<SavedDevice> {
+  checkBase(session.endpoint)
+  if (key.extractable) throw Error('本机密钥不可导出')
+  const box = await new EncryptJWT({ device: data.parse(session) })
+    .setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: stamp })
+    .setIssuer(stamp)
+    .setAudience(origin)
+    .setJti(id)
+    .setIssuedAt()
+    .setExpirationTime(Math.ceil(session.expiresAt / 1000))
+    .encrypt(key)
+  return { id, box, key }
+}
+
+export async function rememberDevice(session: RelaySession, invite: string, origin: string) {
+  const record = await protect(session, await channelKey(invite), crypto.randomUUID(), origin)
+  await transact('put', record)
+  return record
+}
+export function parseNewAddress(value: string) {
+  const host = value
+    .trim()
+    .replace(/^https:\/\//, '')
+    .replace(/\/(?:v1\/?)?$/, '')
+  const endpoint = 'https://' + host + '/v1'
+  checkBase(endpoint)
+  return endpoint
+}
+export async function reconnectDevice(
+  record: SavedDevice,
+  origin: string,
+  fetcher: Fetcher = fetch,
+  signal?: AbortSignal,
+  replacement?: string,
+  now = Date.now(),
+) {
+  const { key, id, box } = record
+  if (!key || key.extractable || typeof box !== 'string' || box.length > 4096)
+    throw Error('无效的本机配对')
+  const { payload } = await jwtDecrypt(box, key, {
+    issuer: stamp,
+    audience: origin,
+    typ: stamp,
+    requiredClaims: ['iat', 'exp', 'jti'],
+    keyManagementAlgorithms: ['dir'],
+    contentEncryptionAlgorithms: ['A256GCM'],
+    currentDate: new Date(now),
+  }).catch((e) => {
+    if (e?.code === 'ERR_JWT_EXPIRED') throw new NetworkError(410, '临时服务已结束')
+    throw Error('本机配对记录不可用')
+  })
+  if (payload.jti !== id) throw Error('配对记录已更换')
+  const details = data.parse(payload.device)
+  if (details.expiresAt <= now) throw new NetworkError(410, '临时服务已结束')
+  const endpoint = replacement ?? details.endpoint
+  checkBase(endpoint)
+  const relay: RelaySession = { ...details, endpoint, transport: phoneTransport(endpoint, key, fetcher) }
+  // 用原令牌验证状态。不会重新申请配对，也不会重新提交对话、上传附件或调用模型。
+  const status = await relayCall({ relay, signal }, 'status', {})
+  const live = z.object({ connection }).parse(status)
+  Object.assign(relay, live.connection)
+  signal?.throwIfAborted()
+  if (endpoint !== details.endpoint) {
+    const next = await protect(relay, key, id, origin)
+    const saved = await transact('put', next, id)
+    if (saved?.box !== next.box) throw Error('本机配对已变化')
+  }
+  return relay
+}

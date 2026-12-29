@@ -7,6 +7,7 @@ import { Welcome } from '../src/ui/Welcome'
 const base = {
   nickname: '小满',
   remember: true,
+  remembered: false,
   start: () => {},
   model: '',
   paired: false,
@@ -34,4 +35,20 @@ test('配对成功、过期和临时对话展示不同能力；不把未验证�
   assert.doesNotMatch(view({}), /电脑已配对/)
   assert.doesNotMatch(view({ privateMode: true }), /记住偏好/)
   assert.doesNotMatch(view({ remember: false }), /记住偏好/)
+})
+
+test('首页在配对恢复、离线、仅本次和被撤销时提供对应操作', () => {
+  const view = (extra: Partial<Parameters<typeof Welcome>[0]>) =>
+    renderToStaticMarkup(createElement(Welcome, { ...base, ...extra }))
+  const checking = view({ connectionPhase: 'loading' })
+  assert.match(checking, /正在检查连接/)
+  assert.doesNotMatch(checking, /扫码配对/)
+  const offline = view({ connectionPhase: 'offline', remembered: true })
+  assert.match(offline, /已记住这台电脑/)
+  assert.match(offline, /重新连接/)
+  assert.match(offline, /管理连接/)
+  assert.doesNotMatch(offline, /扫码配对/)
+  assert.doesNotMatch(view({ connectionPhase: 'offline' }), /已记住这台电脑/)
+  assert.match(view({ connectionPhase: 'revoked' }), /原配对已失效/)
+  assert.match(view({ connectionPhase: 'revoked' }), /扫码配对/)
 })

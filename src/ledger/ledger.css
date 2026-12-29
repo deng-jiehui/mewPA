@@ -596,7 +596,7 @@
   background: #f6f4fb;
 }
 .ml-dialog-body {
-  padding: 16px 19px calc(21px + env(safe-area-inset-bottom, 0px));
+  padding: 16px 19px calc(21px + var(--safe-bottom, 0px));
 }
 .ml-sheet label {
   font-size: 13px;
@@ -730,6 +730,64 @@
     margin: auto;
     border-radius: 24px;
   }
+}
+.ml-hint-row,
+.ml-masked > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 0;
+  border-top: 1px solid var(--ml-line);
+}
+.ml-hint-row:first-of-type,
+.ml-masked > div {
+  border-top: 0;
+}
+.ml-hint-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.ml-hint-row small {
+  display: block;
+  font-size: 12px;
+  color: var(--ml-muted);
+}
+.ml-masked {
+  padding: 10px 0 3px;
+  border-top: 1px solid var(--ml-line);
+}
+.ml-masked p,
+.ml-diagnosis p {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ml-muted);
+}
+.ml-page .ml-fill,
+.ml-page .ml-dismiss {
+  font-size: 13px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 22px;
+}
+.ml-page .ml-fill {
+  background: #e0f4ef;
+  color: #006a59;
+  font-weight: 600;
+}
+.ml-page .ml-dismiss {
+  color: var(--ml-muted);
+}
+.ml-page .ml-hint-notice {
+  color: #076455;
+  background: #dff5ee;
+}
+.ml-diagnosis dl {
+  padding: 3px 13px;
+  background: #f4f6fa;
+  border-radius: 15px;
+}
+.ml-diagnosis dd {
+  font-weight: 610;
 }
 
 @container (max-width:320px) {

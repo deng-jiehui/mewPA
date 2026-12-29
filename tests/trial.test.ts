@@ -45,7 +45,45 @@ test('本机配对卡提供能识别的链接和图片，不含模型密钥或�
   assert.equal(card.png.subarray(1, 4).toString(), 'PNG')
   assert.match(card.html, /data:image\/png;base64,/)
   assert.match(card.html, /到期/)
+  assert.match(card.html, /自动连接/)
+  assert.doesNotMatch(card.html, /刷新后可再次扫码/)
   assert.doesNotMatch(card.html, /剩余|上限|额度|次搜索|次模型/)
   assert.match(card.link, /#connect=/)
   assert.doesNotMatch(card.html, /private-profile|only-the-service|models\.example|<script|<iframe/i)
+})
+
+test('隧道连续断线也会保留本次授权并在到期前重试，退出只由用户或到期触发', async () => {
+  const { retryDelay } = await import('../server/connection')
+  for (const failure of [1, 2, 6, 7, 50, 200]) {
+    const delay = retryDelay(failure, 120000, 0)
+    assert.ok(delay > 0 && delay <= 60000)
+  }
+  assert.equal(retryDelay(20, 17500, 16000), 1500)
+  assert.equal(retryDelay(20, 400, 401), 0)
+})
+test('快速切换状态不会让旧内容残留在状态文件，最后一次写入胜出', async () => {
+  const { protectedWriter } = await import('../server/connection')
+  const { mkdtemp, readFile, readdir } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = await mkdtemp(join(tmpdir(), 'mew-connection-'))
+  const save = protectedWriter(dir)
+  for (let round = 0; round < 4; round++) {
+    await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        save(
+          'status.json',
+          JSON.stringify(
+            i === 19 ? { state: 'stopped', round } : { state: 'connecting', detail: 'a'.repeat(1200) },
+          ),
+        ),
+      ),
+    )
+    assert.deepEqual(JSON.parse(await readFile(join(dir, 'status.json'), 'utf8')), {
+      state: 'stopped',
+      round,
+    })
+  }
+  assert.deepEqual(await readdir(dir), ['status.json'])
+  await assert.rejects(save('../escape.txt', ''))
 })

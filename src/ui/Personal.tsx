@@ -24,9 +24,73 @@ import { Empty, Sheet, Toggle, when, type Screen } from './kit'
 
 const types = { profile: '个人信息', preference: '偏好', goal: '目标', fact: '事项' }
 const origins = { manual: '手动添加', chat: '主动告知', confirmed: '确认保存', import: '记忆包' }
+const stages = {
+  trial: '试用中',
+  active: '常用',
+  paused: '已暂停',
+  superseded: '被替代',
+  reverted: '已回退',
+}
+type Filter = NoteType | 'all' | 'expired' | 'history'
+type LibraryItem = (Memory & { item: 'note' }) | (Routine & { item: 'routine' })
+const labels: Record<Filter, string> = {
+  all: '全部',
+  preference: '偏好',
+  profile: '个人信息',
+  goal: '目标',
+  fact: '事项',
+  expired: '已到期',
+  history: '历史版本',
+}
+
+export function libraryItems(
+  v: Screen['v'],
+  filter: Filter,
+  query: string,
+  relatedIds: string[],
+  now = Date.now(),
+): LibraryItem[] {
+  const word = query.trim().toLowerCase()
+  const result: LibraryItem[] = []
+  const notes =
+    filter === 'expired'
+      ? v.memories.filter((m) => !m.ended && m.until !== undefined && m.until <= now)
+      : current(v, now)
+  for (const note of notes) {
+    if (filter !== 'all' && filter !== 'expired' && filter !== note.type) continue
+    if (
+      word &&
+      !(note.text + ' ' + types[note.type]).toLowerCase().includes(word) &&
+      !relatedIds.includes(note.id)
+    )
+      continue
+    result.push({ ...note, item: 'note' })
+  }
+  if (['preference', 'all', 'history'].includes(filter)) {
+    for (const rule of v.routines) {
+      if ((filter === 'history') !== ['superseded', 'reverted'].includes(rule.stage)) continue
+      const detail = habits[rule.rule]
+      if (
+        word &&
+        !['偏好', topics[rule.topic], detail.label, detail.guide, stages[rule.stage]]
+          .join(' ')
+          .toLowerCase()
+          .includes(word)
+      )
+        continue
+      result.push({ ...rule, item: 'routine' })
+    }
+  }
+  const pinned = (m: LibraryItem) => Number(m.item === 'note' && m.pinned)
+  return result.sort((a, b) => pinned(b) - pinned(a) || b.created - a.created)
+}
+
 export function Memories({ v, change, toast }: Screen) {
   const [keyword, setKeyword] = useState('')
-  const [filter, setFilter] = useState<NoteType | 'all' | 'expired'>('all')
+  const [filter, setFilter] = useState<Filter>(() =>
+    typeof location !== 'undefined' && location.hash === '#growth' ? 'preference' : 'all',
+  )
+  const [adding, setAdding] = useState(false)
   const [edit, setEdit] = useState<Memory | null | 'new'>(null)
   const [detail, setDetail] = useState<string>()
   const [text, setText] = useState('')
@@ -46,14 +110,10 @@ export function Memories({ v, change, toast }: Screen) {
   )
   const active = current(v)
   const found = v.memories.find((m) => m.id === detail)
-  const visible = (
-    filter === 'expired'
-      ? v.memories.filter((m) => !m.ended && !!m.until && m.until <= Date.now())
-      : active
-  )
-    .filter((m) => filter === 'all' || filter === 'expired' || m.type === filter)
-    .filter((m) => m.text.toLowerCase().includes(keyword.toLowerCase()) || relatedIds.includes(m.id))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.created - a.created)
+  const [focus, setFocus] = useState<Routine>()
+  const [create, setCreate] = useState(false)
+  const [topic, setTopic] = useState<Topic>('chat')
+  const [rule, setRule] = useState<Habit>('brief')
   function start(item?: Memory) {
     setDetail(undefined)
     setRemove(false)
@@ -80,22 +140,51 @@ export function Memories({ v, change, toast }: Screen) {
       })
     ) {
       setEdit(null)
+      setFilter('all')
+      setKeyword('')
       toast('已保存到本机')
     }
   }
   const related = detail ? links(v, detail) : []
   const versions = detail ? timeline(v, detail) : []
+  const items = libraryItems(v, filter, keyword, relatedIds)
+  const liveRules = v.routines.filter((r) => !['superseded', 'reverted'].includes(r.stage))
+  const liveCount = active.length + liveRules.length
+  const preferenceCount = liveRules.length + active.filter((m) => m.type === 'preference').length
+  const history = filter === 'history'
+  const beginNote = (category: NoteType) => {
+    setAdding(false)
+    start()
+    setKind(category)
+  }
   return (
-    <div className="page body-pad">
-      <div className="panel">
+    <div className="page body-pad personal-library">
+      <div className="section-title library-title">
+        <div>
+          <h2>记忆与偏好</h2>
+          <small>
+            共 {liveCount} 项 · {preferenceCount} 项偏好
+          </small>
+        </div>
+        <button
+          className="text-btn"
+          aria-label="新增记忆或偏好"
+          disabled={!v.settings.memory && !v.settings.evolve}
+          onClick={() => setAdding(true)}
+        >
+          <Plus size={18} />
+          新增
+        </button>
+      </div>
+      <div className="panel library-controls">
         <Toggle
           label="长期记忆"
           hint={
             v.settings.memory
               ? semantic
-                ? '本机语义检索 · 只保存你确认的信息'
-                : '本机关键词检索 · 只保存你确认的信息'
-              : '暂停读取与写入，已有内容保留'
+                ? '只保存你确认的信息 · 本机语义检索'
+                : '只保存你确认的信息'
+              : '已暂停，原有记录已保留'
           }
           checked={v.settings.memory}
           onChange={(on) =>
@@ -104,73 +193,148 @@ export function Memories({ v, change, toast }: Screen) {
             })
           }
         />
+        <Toggle
+          label="从反馈中学习"
+          hint={v.settings.evolve ? '根据你的反馈调整回答方式' : '已暂停应用和学习回答偏好'}
+          checked={v.settings.evolve}
+          onChange={(on) =>
+            void change((s) => {
+              s.settings.evolve = on
+            })
+          }
+        />
       </div>
-      <div className="section-title">
-        <h2>
-          记忆库 <small>{active.length}</small>
-        </h2>
-        <button className="text-btn" disabled={!v.settings.memory} onClick={() => start()}>
-          <Plus size={17} /> 添加
-        </button>
-      </div>
-      {!!v.memories.length && (
-        <>
-          <label className="search-field">
-            <Search size={18} />
-            <input
-              aria-label="检索记忆"
-              placeholder={semantic ? '搜索关键词或相近含义' : '查找关键词'}
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-            />
-          </label>
-          <div className="chips">
-            {(['all', ...Object.keys(types), 'expired'] as (NoteType | 'all' | 'expired')[]).map(
-              (key) => (
-                <button
-                  key={key}
-                  className={filter === key ? 'selected' : ''}
-                  onClick={() => setFilter(key)}
-                >
-                  {key === 'all' ? '全部' : key === 'expired' ? '已到期' : types[key]}
-                </button>
-              ),
-            )}
-          </div>
-        </>
-      )}
-      {visible.length ? (
-        visible.map((item) => (
+      <label className="search-field library-search">
+        <Search size={17} />
+        <input
+          type="search"
+          aria-label="检索记忆与偏好"
+          placeholder="搜索信息、喜好或回答方式"
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+        />
+      </label>
+      <div className="chips library-chips" role="group" aria-label="筛选记忆与偏好">
+        {(Object.keys(labels) as Filter[]).map((key) => (
           <button
-            className="panel item"
-            key={item.id}
-            onClick={() => {
-              setDetail(item.id)
-              setRemove(false)
-            }}
+            key={key}
+            className={filter === key ? 'selected' : ''}
+            aria-pressed={filter === key}
+            onClick={() => setFilter(key)}
           >
-            <div className="meta">
-              <span className="tag">{types[item.type]}</span>
-              {item.pinned && <Pin size={13} />}
-              <span>{when(item.created)}</span>
-              <ChevronRight size={16} />
-            </div>
-            <p>{item.text}</p>
-            <small>
-              {origins[item.source]}
-              {item.until ? ' · ' + when(item.until) + ' 到期' : ''}
-            </small>
+            {labels[key]}
           </button>
-        ))
+        ))}
+      </div>
+      {items.length ? (
+        <div className="panel library-rows">
+          {items.map((item) => {
+            const isNote = item.item === 'note'
+            const mark = isNote ? types[item.type] : topics[item.topic] + ' · ' + stages[item.stage]
+            const text = isNote ? item.text : habits[item.rule].label
+            const secondary = isNote
+              ? origins[item.source] + (item.until ? ' · ' + when(item.until) + ' 到期' : '')
+              : habits[item.rule].guide
+            return (
+              <button
+                className="library-item"
+                key={item.id}
+                onClick={() => {
+                  if (item.item === 'note') {
+                    setDetail(item.id)
+                    setRemove(false)
+                  } else setFocus(item)
+                }}
+              >
+                <span
+                  className={
+                    'library-symbol' + (!isNote || item.type === 'preference' ? ' preference' : '')
+                  }
+                >
+                  {isNote ? item.pinned ? <Pin /> : <Bookmark /> : <Flower2 />}
+                </span>
+                <span className="library-copy">
+                  <small>{mark}</small>
+                  <b>{text}</b>
+                  <small>{secondary}</small>
+                  {!isNote && item.stage === 'trial' && (
+                    <span className="rule-progress">
+                      <span style={{ width: Math.min(100, item.successes.length * 50) + '%' }} />
+                    </span>
+                  )}
+                </span>
+                <ChevronRight size={16} />
+              </button>
+            )
+          })}
+        </div>
       ) : (
-        <Empty icon={Bookmark} title={v.memories.length ? '没有匹配的记忆' : '你想让我记住什么？'}>
-          {v.memories.length
-            ? '试试其他分类或关键词。'
-            : '在聊天里说“记住，我喜欢看科幻小说”，或在这里手动添加。'}
+        <Empty
+          icon={Bookmark}
+          title={keyword || filter !== 'all' ? '没有匹配的内容' : '你想让我记住什么？'}
+        >
+          {filter === 'history'
+            ? '被替换或回退的回答方式会在这里。'
+            : keyword || filter !== 'all'
+              ? '可以换个关键词，或在全部中查看。'
+              : '在对话里说“记住，我喜欢桂花茶”，或点新增设置偏好。'}
         </Empty>
       )}
+      <details className="panel guide learning-info">
+        <summary>
+          偏好怎样生效？
+          <ChevronRight size={16} />
+        </summary>
+        <p>
+          生活偏好与个人信息保存在手机上。回答偏好按场景试用，获得两次不同问题的有效认可后会转为常用。你可以暂停、回退或移除它们。
+        </p>
+        <p>这次提出的要求优先。配对电脑只使用选中的回答方式，不发送你的个人记忆。</p>
+      </details>
+      {adding && (
+        <Sheet title="新增记忆或偏好" onClose={() => setAdding(false)}>
+          <button
+            className="line-link mode-row"
+            disabled={!v.settings.memory}
+            onClick={() => beginNote('fact')}
+          >
+            <Bookmark />
+            <span>
+              添加记忆<small>个人信息、目标或需要记住的事</small>
+            </span>
+            <ChevronRight />
+          </button>
+          <button
+            className="line-link mode-row"
+            disabled={!v.settings.memory}
+            onClick={() => beginNote('preference')}
+          >
+            <Pin />
+            <span>
+              生活偏好<small>饮食、兴趣、喜好和忌口</small>
+            </span>
+            <ChevronRight />
+          </button>
+          <button
+            className="line-link mode-row"
+            disabled={!v.settings.evolve}
+            onClick={() => {
+              setAdding(false)
+              setCreate(true)
+            }}
+          >
+            <Flower2 />
+            <span>
+              回答偏好<small>简短回答、分步骤说明或核对来源</small>
+            </span>
+            <ChevronRight />
+          </button>
+        </Sheet>
+      )}
       {edit && (
-        <Sheet title={edit === 'new' ? '添加记忆' : '编辑记忆'} onClose={() => setEdit(null)}>
+        <Sheet
+          title={edit === 'new' ? (kind === 'preference' ? '添加生活偏好' : '添加记忆') : '编辑记忆'}
+          onClose={() => setEdit(null)}
+        >
           <label className="form-line">
             内容
             <textarea
@@ -292,99 +456,8 @@ export function Memories({ v, change, toast }: Screen) {
           )}
         </Sheet>
       )}
-    </div>
-  )
-}
-
-const stages = {
-  trial: '试用中',
-  active: '常用',
-  paused: '已暂停',
-  superseded: '被替代',
-  reverted: '已回退',
-}
-export function Growth({ v, change, toast }: Screen) {
-  const [focus, setFocus] = useState<Routine>()
-  const [create, setCreate] = useState(false)
-  const [topic, setTopic] = useState<Topic>('chat')
-  const [rule, setRule] = useState<Habit>('brief')
-  const [history, setHistory] = useState(false)
-  const all = v.routines.filter((r) => history === ['superseded', 'reverted'].includes(r.stage))
-  return (
-    <div className="page body-pad">
-      <div className="panel">
-        <Toggle
-          label="从反馈中学习"
-          hint="根据你对不同回答的评价，试用合适的偏好"
-          checked={v.settings.evolve}
-          onChange={(value) =>
-            void change((s) => {
-              s.settings.evolve = value
-            })
-          }
-        />
-        <div className="workflow">
-          {(['trial', 'active', 'paused'] as const).map((stage) => (
-            <div key={stage}>
-              <b>{v.routines.filter((r) => r.stage === stage).length}</b>
-              <small>{stages[stage]}</small>
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="section-title">
-        <h2>我的习惯</h2>
-        <button className="text-btn" disabled={!v.settings.evolve} onClick={() => setCreate(true)}>
-          <Plus size={17} />
-          添加习惯
-        </button>
-      </div>
-      <div className="chips">
-        <button className={!history ? 'selected' : ''} onClick={() => setHistory(false)}>
-          当前
-        </button>
-        <button className={history ? 'selected' : ''} onClick={() => setHistory(true)}>
-          历史版本
-        </button>
-      </div>
-      {!all.length && (
-        <Empty icon={Flower2} title={history ? '还没有历史版本' : '从一次反馈开始'}>
-          {history
-            ? '替换和回退的习惯会出现在这里。'
-            : '点回答下方的「调整」，新偏好会先试用。再获得两次有效认可后转为常用。'}
-        </Empty>
-      )}
-      {all.map((r) => (
-        <button key={r.id} className="panel item" onClick={() => setFocus(r)}>
-          <div className="meta">
-            <span className="tag">{topics[r.topic]}</span>
-            <span>{stages[r.stage]}</span>
-            <ChevronRight size={16} />
-          </div>
-          <p>{habits[r.rule].label}</p>
-          <small>{habits[r.rule].guide}</small>
-          <div className="meter">
-            <i style={{ width: Math.min(100, r.successes.length * 50) + '%' }} />
-          </div>
-          <span className="meta">
-            {r.successes.length} 次有效认可 · {r.failures.length} 次退回
-          </span>
-        </button>
-      ))}
-      <div className="panel guide">
-        <details className="growth-info">
-          <summary>
-            习惯怎样生效？
-            <ChevronRight size={16} />
-          </summary>
-          <p>
-            你可以主动设置偏好。两个不同问题上的好评也能让小喵发现相同的回答方式。新习惯先试用，再获得两次不同问题的有效认可才转为常用。点「不合适」可回退本次采用的习惯。
-          </p>
-          <p>本次要求优先。只调整有限的回答和检索策略，不能修改程序、付款或代你操作设备。</p>
-        </details>
-      </div>
       {create && (
-        <Sheet title="添加习惯" onClose={() => setCreate(false)}>
+        <Sheet title="添加回答偏好" onClose={() => setCreate(false)}>
           <h3>应用场景</h3>
           <div className="chips wrap">
             {(Object.keys(topics) as Topic[]).map((t) => (
@@ -418,7 +491,8 @@ export function Growth({ v, change, toast }: Screen) {
                 })
               ) {
                 setCreate(false)
-                setHistory(false)
+                setFilter('preference')
+                setKeyword('')
                 toast('下次同类问题将试用')
               }
             }}

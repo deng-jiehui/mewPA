@@ -9,7 +9,7 @@ export interface Screen {
   change: Change
   toast: Toast
 }
-export type Page = 'chat' | 'web' | 'ledger' | 'memory' | 'growth'
+export type Page = 'chat' | 'web' | 'ledger' | 'memory'
 export function when(n: number) {
   return new Date(n).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
 }

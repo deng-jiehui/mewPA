@@ -63,6 +63,8 @@ import { nativeLedger } from './android-bridge'
 import type { NativeStatus } from './android-bridge'
 import license from './fflate-license.txt?raw'
 import { MonthChart, CategoryBars } from './MonthChart'
+import type { PaymentHint } from './android-bridge'
+import { hintEntry, paymentState } from './paymentHints'
 import './ledger.css'
 
 export interface LedgerPageProps {
@@ -243,6 +245,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<NativeStatus>()
+  const [supplement, setSupplement] = useState<PaymentHint>()
   const [preview, setPreview] = useState<BillReport>()
   const [restoreData, setRestoreData] = useState<{ text: string; count: number }>()
   const root = useRef<HTMLDivElement>(null)
@@ -262,6 +265,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
     setRestoreData(undefined)
     setFailure('')
     setEntryId('')
+    setSupplement(undefined)
   }, [])
   const refresh = useCallback(async () => {
     const result = (await action.current('read', {})) as LedgerState
@@ -301,8 +305,17 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
       void refresh().catch(() => setFailure('无法读取账本，请检查本机存储'))
     }
     reload()
+    const visible = () => {
+      if (!document.hidden) reload()
+    }
     window.addEventListener('ledger-updated', reload)
-    return () => window.removeEventListener('ledger-updated', reload)
+    window.addEventListener('ledger-notifications', visible)
+    document.addEventListener('visibilitychange', visible)
+    return () => {
+      window.removeEventListener('ledger-updated', reload)
+      window.removeEventListener('ledger-notifications', visible)
+      document.removeEventListener('visibilitychange', visible)
+    }
   }, [refresh])
   useEffect(() => {
     if (loaded && initialText && isLedgerAction(initialText) && opened.current !== initialText) {
@@ -386,10 +399,19 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
   const draft = useMemo(() => initialDraft(prefill), [prefill])
   const date =
     current?.occurredAt.slice(0, 10) ||
+    supplement?.occurredAt.slice(0, 10) ||
     (prefill ? draft.day : month === currentMonth() ? nowLocal().slice(0, 10) : month + '-01')
-  const time = current?.occurredAt.slice(11, 16) || nowLocal().slice(11, 16)
+  const time =
+    current?.occurredAt.slice(11, 16) || supplement?.occurredAt.slice(11, 16) || nowLocal().slice(11, 16)
   const preset = prefill && panel === 'add' ? draft : undefined
+  function supplementPayment(hint?: PaymentHint, channel: 'wechat' | 'alipay' = 'wechat') {
+    close()
+    setSupplement(hint)
+    setPrefill(hint ? '' : channel === 'wechat' ? '记一笔微信' : '记一笔支付宝')
+    open('add')
+  }
   function add() {
+    setSupplement(undefined)
     setPrefill('')
     open('add')
   }
@@ -410,13 +432,26 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
         kind: data.get('kind') as Kind,
         description: current?.description || '',
         category: String(data.get('category') || categorize(merchant)),
-        source: (data.get('source') || current?.source) as Source,
+        source: (data.get('source') || current?.source || supplement?.source) as Source,
         note: clean(data.get('note'), 240),
         keys: current?.keys || [],
         pending: '',
       }
-      const record = current ? row : planBatch(rows, [row]).add[0]
+      const record = current
+        ? row
+        : supplement
+          ? await hintEntry(row, supplement, rows)
+          : planBatch(rows, [row]).add[0]
+      if (!record) throw Error('这条记录已存在。')
       await save('commit', { put: [record] }, record.pending ? '可能重复，已加入待核对' : '账目已保存')
+      if (supplement) {
+        try {
+          await nativeLedger.dismissHint(supplement.id)
+          await refresh()
+        } catch {
+          setFeedback('已记账，提醒暂未移除，不要重复补记。')
+        }
+      }
       setMonth(record.occurredAt.slice(0, 7))
       if (!current) go('概览')
     })
@@ -479,17 +514,48 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
       </button>
     ))
   }
-  const nativeNote = !nativeLedger.available
-    ? '网页和 iPhone 可导入账单'
-    : !status
-      ? '正在读取状态'
-      : !status.enabled
-        ? '未开启 · 可手动授权'
-        : !status.authorized
-          ? '需要在系统授权'
-          : status.pending
-            ? status.pending + ' 笔待入账'
-            : '已开启 · 本机识别'
+  const nativeNote = nativeLedger.available ? paymentState(status) : '网页和 iPhone 可导入账单'
+  const hints = status?.hints ?? []
+  const missing = status?.hintCount ?? hints.length
+  const todo = checking.length + missing
+  const masked = status?.wechatMasked || status?.alipayMasked
+  const lastReason = {
+    record: '已识别交易',
+    review: '已放入待核对',
+    hint: '金额不可见',
+    '': '尚无可识别提醒',
+  }[status?.lastReason || '']
+  const missedCard =
+    missing > 0 ? (
+      <section className="ml-card ml-hints">
+        {title('待补记 · ' + missing)}
+        <p className="ml-muted">收到了支付提醒，但没有金额。确认实际消费后再补记。</p>
+        {hints.map((h) => (
+          <div className="ml-hint-row" key={h.id}>
+            <div>
+              <b>{SOURCES[h.source]}</b>
+              <small>{h.occurredAt.slice(0, 16)}</small>
+            </div>
+            <button
+              disabled={busy}
+              className="ml-dismiss"
+              onClick={() =>
+                void run(async () => {
+                  await nativeLedger.dismissHint(h.id)
+                  await refresh()
+                })
+              }
+            >
+              忽略
+            </button>
+            <button disabled={busy} className="ml-fill" onClick={() => supplementPayment(h)}>
+              补记
+            </button>
+          </div>
+        ))}
+        {missing > hints.length && <p className="ml-muted">处理上面的提醒后会显示更早的记录。</p>}
+      </section>
+    ) : null
   function title(label: string, link?: string, fn?: () => void) {
     return (
       <div className="ml-title">
@@ -577,9 +643,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
         {tabs.map((t) => (
           <button type="button" key={t} aria-label={t} aria-pressed={tab === t} onClick={() => go(t)}>
             {t}
-            {t === '待核对' && checking.length > 0 && (
-              <span>{checking.length > 99 ? '99+' : checking.length}</span>
-            )}
+            {t === '待核对' && todo > 0 && <span>{todo > 99 ? '99+' : todo}</span>}
           </button>
         ))}
       </div>
@@ -657,7 +721,14 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
               <ChevronRight size={16} />
             </button>
           )}
-          {nativeLedger.available && (!status?.enabled || !status.authorized) && (
+          {missing > 0 && (
+            <button className="ml-notice ml-hint-notice" onClick={() => go('待核对')}>
+              <CircleHelp size={16} />
+              {missing} 条付款提示缺少金额 · 去补记
+              <ChevronRight size={16} />
+            </button>
+          )}
+          {nativeLedger.available && (
             <section className="ml-card ml-tight">
               <Action
                 name="capture"
@@ -666,6 +737,25 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                 note={nativeNote}
                 run={() => open('capture')}
               />
+              {masked && (
+                <div className="ml-masked">
+                  <p>部分通知只显示“收到一条消息”，无法判断是否付款。可以补记或导入账单。</p>
+                  <div>
+                    <button
+                      type="button"
+                      className="ml-fill"
+                      onClick={() =>
+                        supplementPayment(undefined, status?.wechatMasked ? 'wechat' : 'alipay')
+                      }
+                    >
+                      手动补记
+                    </button>
+                    <button type="button" className="ml-fill" onClick={() => open('import')}>
+                      导入账单
+                    </button>
+                  </div>
+                </div>
+              )}
             </section>
           )}
           {!monthly.length ? (
@@ -774,9 +864,10 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
           )}
         </section>
       )}
-      {tab === '待核对' && (
+      {tab === '待核对' && missedCard}
+      {tab === '待核对' && (checking.length > 0 || !missing) && (
         <section className="ml-card">
-          {title('全部月份 · ' + checking.length + ' 笔')}
+          {title('待核对交易 · ' + checking.length + ' 笔')}
           <p className="ml-muted">
             转账、疑似重复和状态不明的记录需逐笔确认。确认后将更新交易所在月份。
           </p>
@@ -870,6 +961,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
 
           {(panel === 'add' || panel === 'edit') && (
             <form onSubmit={saveEditor}>
+              {supplement && <p className="ml-note">请根据支付凭证填写金额，核对商户、日期和类型。</p>}
               <div className="ml-pair">
                 <label>
                   类型
@@ -881,8 +973,8 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                   渠道
                   <select
                     name="source"
-                    disabled={!!current && current.origin !== 'manual'}
-                    defaultValue={current?.source || preset?.source || 'wechat'}
+                    disabled={!!supplement || (!!current && current.origin !== 'manual')}
+                    defaultValue={current?.source || supplement?.source || preset?.source || 'wechat'}
                   >
                     {userChoices}
                   </select>
@@ -906,7 +998,11 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                   required
                   name="merchant"
                   maxLength={120}
-                  defaultValue={current?.merchant || preset?.merchant}
+                  defaultValue={
+                    current?.merchant ||
+                    preset?.merchant ||
+                    (supplement ? SOURCES[supplement.source] : undefined)
+                  }
                   placeholder="例如 午餐"
                 />
               </label>
@@ -1199,17 +1295,102 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
           {panel === 'capture' && (
             <div className="ml-prose">
               <p className="ml-note">{nativeNote}</p>
+              {status?.enabled && (
+                <div className="ml-diagnosis">
+                  <dl>
+                    <div>
+                      <dt>系统授权</dt>
+                      <dd>{status.authorized ? '已授权' : '未授权'}</dd>
+                    </div>
+                    <div>
+                      <dt>监听服务</dt>
+                      <dd>
+                        {status.connected
+                          ? '已连接'
+                          : status.connected === false
+                            ? '未连接'
+                            : '请更新安装包'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>待同步</dt>
+                      <dd>{status.pending} 笔</dd>
+                    </div>
+                    <div>
+                      <dt>待补记</dt>
+                      <dd>{missing} 条</dd>
+                    </div>
+                  </dl>
+                  <p>
+                    {status.lastTime
+                      ? '最近一次 · ' +
+                        status.lastTime +
+                        ' · ' +
+                        (status.lastSource === 'wechat' ? '微信' : '支付宝') +
+                        ' · ' +
+                        lastReason
+                      : '开启后还没有识别到支付凭证。'}
+                  </p>
+                  <p>
+                    通知只显示“收到一条消息”时，无法判断是否付款。可检查微信的通知详情设置，也可以保留隐私设置，手动补记或导入账单。
+                  </p>
+                  {!status.authorized && (
+                    <button
+                      type="button"
+                      className="ml-primary"
+                      onClick={() =>
+                        void run(async () => {
+                          await nativeLedger.openSettings()
+                        })
+                      }
+                    >
+                      去系统授权通知访问
+                    </button>
+                  )}
+                  {status.authorized && status.connected === false && (
+                    <button
+                      type="button"
+                      className="ml-primary"
+                      onClick={() =>
+                        void run(async () => {
+                          await nativeLedger.reconnect()
+                          await refresh()
+                          setFeedback('已请求系统重新连接')
+                        })
+                      }
+                    >
+                      重新连接监听服务
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ml-link"
+                    onClick={() =>
+                      void run(async () => {
+                        await nativeLedger.openWeChat()
+                      })
+                    }
+                  >
+                    微信系统通知设置
+                    <ChevronRight size={16} />
+                  </button>
+                  <button type="button" className="ml-link" onClick={() => supplementPayment()}>
+                    补记一笔微信支付
+                    <Plus size={16} />
+                  </button>
+                </div>
+              )}
               {nativeLedger.available ? (
                 <>
                   <p>
-                    系统通知使用权允许访问设备通知。月簿仅在本机识别微信和支付宝发来的明确支付提醒，过滤聊天、验证码和其他应用，不上传或保存通知原文。
+                    系统通知使用权允许访问设备通知。月簿仅在本机识别微信和支付宝发来的明确支付提醒，忽略一般聊天和验证码，不上传或保存通知原文。消息形式的支付提醒须手动核对。
                   </p>
                   <p>
                     只处理开启后收到的提醒，隐私模式、后台限制和文案变化都可能漏记。请定期导入账单核对。停用会清除未入账通知，已保存记录保留。系统访问权需要另行撤销。
                   </p>
                   <button
                     type="button"
-                    className="ml-primary"
+                    className={status?.enabled ? 'ml-soft ml-stop' : 'ml-primary'}
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {

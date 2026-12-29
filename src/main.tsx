@@ -4,6 +4,7 @@ import { loadEncoder } from './core/semantic'
 import { openVault } from './core/vault'
 import { nativeLedger } from './ledger/android-bridge'
 
+if (nativeLedger.available) document.documentElement.dataset.shell = 'android'
 const anchor = document.getElementById('root')!
 async function boot() {
   const viewport = window.visualViewport
