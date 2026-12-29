@@ -49,6 +49,10 @@ import { LedgerCard } from './ui/LedgerCard'
 import './styles.css'
 import './ui/Actions.css'
 import './ui/Controls.css'
+import './ui/Files.css'
+import { fileCount, filePrompt, type ChatFile } from './core/chatFiles'
+const FileCards = lazy(() => import('./ui/FileCards').then((m) => ({ default: m.FileCards })))
+const FileStart = lazy(() => import('./ui/FileCards').then((m) => ({ default: m.FileStart })))
 const Toolkit = lazy(() => import('./ui/Toolkit').then((m) => ({ default: m.Toolkit })))
 const Photo = lazy(() => import('./ui/Toolkit').then((m) => ({ default: m.Photo })))
 const Voice = lazy(() => import('./ui/Voice').then((m) => ({ default: m.Voice })))
@@ -106,10 +110,12 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const [tool, setTool] = useState<'menu' | 'photo' | 'voice'>()
   const [external, setExternal] = useState<DeviceAction>()
   const [audioFile, setAudioFile] = useState<File>()
+  const [files, setFiles] = useState<ChatFile[]>([])
   const [pictures, setPictures] = useState<string[]>([])
   const [receipt, setReceipt] = useState(false)
   const [zoom, setZoom] = useState<string>()
   const resetMedia = () => {
+    setFiles([])
     setPictures([])
     setReceipt(false)
     setZoom(undefined)
@@ -117,7 +123,28 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     setTool(undefined)
     setExternal(undefined)
   }
+  function addFiles(batch: ChatFile[]) {
+    if (pictures.length || receipt) {
+      toast('请先移除图片，再添加文件。')
+      return
+    }
+    if (batch.length + files.length > fileCount) {
+      toast('一次最多选择三份文件。')
+      return
+    }
+    if (batch.some((f) => files.some((prev) => prev.name === f.name && prev.text === f.text))) {
+      toast('这份文件已添加。')
+      return
+    }
+    setFiles([...files, ...batch])
+    if (mode === 'web' || mode === 'deep') setMode('auto')
+    setTool(undefined)
+  }
   function addPictures(items: string[], bill = false) {
+    if (files.length) {
+      toast('文件与图片请分开发送。')
+      return
+    }
     setTool(undefined)
     if (items.length + pictures.length > 3 || receipt || (bill && pictures.length)) {
       toast('请先清除已选图片。')
@@ -159,6 +186,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const device = useConnection(!!pairing, toast)
   const relay = device.relay
   const restoring = !relay && (device.remembered || device.phase === 'loading')
+  const canReadFiles = !!relay || (!restoring && v.settings.useModel)
   const refresh = useCallback(
     () =>
       db
@@ -304,9 +332,22 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   async function send(raw: string, kind: Mode = mode, web = false, attachments = false) {
     const selected = attachments && !web ? pictures : []
     const hasPictures = selected.length > 0
+    const attached = attachments && !web && files.length > 0
     const q =
-      raw.trim() || (hasPictures ? (receipt ? '识别小票并核对账目' : '请描述图片中的主要内容。') : '')
+      raw.trim() ||
+      (attached ? filePrompt : '') ||
+      (hasPictures ? (receipt ? '识别小票并核对账目' : '请描述图片中的主要内容。') : '')
     if (controller.current || !q) return
+    if (attached && (kind === 'local' || !canReadFiles)) {
+      toast(
+        kind === 'local'
+          ? '仅本机模式可以预览文件，切换到自动后再发送。'
+          : restoring
+            ? '正在等待电脑恢复连接，文件已保留。'
+            : '请先配对电脑或在设置里连接模型。',
+      )
+      return
+    }
     if (hasPictures && kind === 'local') {
       toast('已选择仅本机，图片没有发送。')
       return
@@ -322,7 +363,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     const stage = (stage: string) => setPending({ q, stage, web })
     stage('正在整理问题')
     if (web) setWebTurn(undefined)
-    else setInput('')
+    else if (!attached) setInput('')
     try {
       const selectedVault = restoring ? { ...v, settings: { ...v.settings, useModel: false } } : v
       const result = await runAgent(selectedVault, q, {
@@ -333,6 +374,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         signal: request.signal,
         step: stage,
         pictures: hasPictures ? selected : undefined,
+        files: attached ? files : undefined,
         receipt: hasPictures && receipt,
         lastLedgerId: lastLedgerId.current,
         ledgerState: async () => (await invoke('read', {})) as LedgerState,
@@ -351,6 +393,10 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           return
         }
       }
+      if (attached && result.turn.files) {
+        setFiles([])
+        setInput((old) => (old === raw ? '' : old))
+      }
       if (hasPictures && result.turn.pictures) {
         setPictures([])
         setReceipt(false)
@@ -362,12 +408,17 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           const next = [...old, result.turn].slice(-40)
           // 限制已展示图片的解码内存，既不持久化，也不在下次提问时隐式上传。
           const keep = new Set(next.filter((t) => t.pictures?.length).slice(-3))
-          return next.map((t) => (t.pictures && !keep.has(t) ? { ...t, pictures: undefined } : t))
+          const fileTurns = new Set(next.filter((t) => t.files?.length).slice(-3))
+          return next.map((t) => {
+            if (t.files && !fileTurns.has(t)) return { ...t, files: undefined }
+            return t.pictures && !keep.has(t) ? { ...t, pictures: undefined } : t
+          })
         })
     } catch (e) {
       if (!request.signal.aborted) {
         toast(errorMessage(e))
-        if (!web) setInput(q)
+        if (attached && relay) void device.check()
+        if (!web && !attached) setInput(q)
       }
     } finally {
       controller.current = null
@@ -436,7 +487,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     .filter((t) => t.trace.queries.length > 0)
     .slice(0, 8)
   const ModeIcon = modes[mode][2]
-  const openChat = !!turns.length || pending?.web === false
+  const openChat = !!turns.length || pending?.web === false || files.length > 0
   return (
     <div
       onPointerDownCapture={tapDown}
@@ -489,8 +540,32 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
               />
             ) : (
               <>
+                {!!files.length && !turns.length && !pending && (
+                  <Suspense fallback={null}>
+                    <FileStart
+                      count={files.length}
+                      suggest={(text) => {
+                        setInput(text)
+                        inputRef.current?.focus()
+                      }}
+                    />
+                  </Suspense>
+                )}
                 {turns.map((t, i) => (
                   <article className="turn" key={t.id}>
+                    {t.files && (
+                      <Suspense fallback={<small role="status">正在打开文件…</small>}>
+                        <FileCards
+                          files={t.files}
+                          question={t.question}
+                          busy={busy}
+                          reuse={() => {
+                            addFiles(t.files!)
+                            inputRef.current?.focus()
+                          }}
+                        />
+                      </Suspense>
+                    )}
                     {t.pictures && (
                       <div className="picture-set sent">
                         {t.pictures.map((uri, i) => (
@@ -559,6 +634,34 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
               <p className="private-hint">不保存对话，不读写记忆。联网和模型设置仍然生效。</p>
             )}
             <div className="composer">
+              {!!files.length && (
+                <>
+                  <Suspense fallback={<small role="status">正在打开文件…</small>}>
+                    <FileCards
+                      files={files}
+                      question={input}
+                      busy={busy}
+                      remove={(i) => setFiles((old) => old.filter((_, idx) => idx !== i))}
+                    />
+                  </Suspense>
+                  <div className="file-disclosure">
+                    {mode === 'local' ? (
+                      <button onClick={() => setMode('auto')}>
+                        {files.length} 份 · 仅可预览，切换到自动模式
+                        <ArrowUpRight size={14} />
+                      </button>
+                    ) : !canReadFiles ? (
+                      <button onClick={() => setPanel('settings')}>
+                        {files.length} 份 ·{' '}
+                        {restoring ? '等待电脑连接 · 管理连接' : '连接模型后可发送文件'}
+                        <ArrowUpRight size={14} />
+                      </button>
+                    ) : (
+                      files.length + ' 份 · 名称和文字发给模型，本机不存历史'
+                    )}
+                  </div>
+                </>
+              )}
               {pictures.length > 0 && (
                 <>
                   <div className="picture-set">
@@ -612,13 +715,15 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                 rows={1}
                 maxLength={3000}
                 placeholder={
-                  mode === 'web' || mode === 'deep'
-                    ? '输入要查的公开问题…'
-                    : mode === 'local'
-                      ? '查询手机上的记忆或账目…'
-                      : relay || v.settings.useModel
-                        ? '今天想聊点什么？'
-                        : '搜索、记账，或记住一个偏好…'
+                  files.length
+                    ? '输入问题，留空发送可自动总结…'
+                    : mode === 'web' || mode === 'deep'
+                      ? '输入要查的公开问题…'
+                      : mode === 'local'
+                        ? '查询手机上的记忆或账目…'
+                        : relay || v.settings.useModel
+                          ? '今天想聊点什么？'
+                          : '搜索、记账，或记住一个偏好…'
                 }
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -657,6 +762,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                     const currentDraft = input
                     newChat(!privateMode)
                     setInput(currentDraft)
+                    setFiles(files)
                     setWebTurn(undefined)
                     setSearchText('')
                     toast(privateMode ? '已恢复普通对话' : '已开启临时对话')
@@ -680,7 +786,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                 <button
                   className="send"
                   aria-label={busy ? '取消请求' : '发送'}
-                  disabled={!busy && !input.trim() && !pictures.length}
+                  disabled={!busy && !input.trim() && !pictures.length && !files.length}
                   onClick={() =>
                     busy ? controller.current?.abort() : void send(input, mode, false, true)
                   }
@@ -946,6 +1052,8 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
               setTool(undefined)
             }}
             add={addPictures}
+            addFiles={addFiles}
+            fileSlots={fileCount - files.length}
             enter={() => {
               setTool(undefined)
               start('entry')
@@ -1004,7 +1112,12 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             setPairing(undefined)
             setSearchText('')
             setWebTurn(undefined)
-            newChat()
+            newChat(files.length ? privateMode : false)
+            if (files.length) {
+              setFiles(files)
+              setInput(input)
+              if (mode === 'local') setMode('local')
+            }
           }}
         />
       )}
@@ -1077,11 +1190,13 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       )}
       {panel === 'mode' && (
         <Sheet title="回答方式" onClose={() => setPanel(undefined)}>
+          {!!files.length && <p className="fine">文件问答不会联网检索。移除附件后可选择联网或深搜。</p>}
           {(Object.keys(modes) as Mode[]).map((key) => {
             const [label, hint, Icon] = modes[key]
             return (
               <button
                 key={key}
+                disabled={!!files.length && (key === 'web' || key === 'deep')}
                 className="line-link mode-row"
                 onClick={() => {
                   setMode(key)

@@ -1,0 +1,314 @@
+/* 文件预览、提问与已发送卡片共享已有的界面配色。 */
+.tool-receipt,
+.file-progress,
+.file-title,
+.file-row,
+.file-row > button:first-child,
+.file-reuse,
+.file-start > div:last-child,
+.file-start button,
+.file-disclosure button {
+  display: flex;
+  align-items: center;
+}
+.tool-receipt {
+  width: 100%;
+  gap: 11px;
+  padding: 12px;
+  background: var(--ios-fill);
+  border-radius: 18px;
+  text-align: left;
+  color: var(--ink);
+}
+.tool-receipt > span,
+.file-mark,
+.file-emblem {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--accent);
+  background: var(--light);
+  border-radius: 13px;
+  width: 40px;
+  height: 42px;
+}
+.tool-receipt > span,
+.file-mark.mint {
+  background: #d7f6eb;
+  color: #09816e;
+}
+.tool-receipt > div,
+.file-title > div,
+.file-details {
+  flex: 1;
+  min-width: 0;
+}
+.tool-receipt b,
+.file-title b,
+.file-details b {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+}
+.tool-receipt small,
+.file-title small,
+.file-details small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 3px;
+  line-height: 1.45;
+}
+.tool-receipt > svg,
+.file-row button > svg {
+  flex: none;
+  color: var(--muted);
+}
+.file-progress {
+  gap: 8px;
+  color: var(--accent);
+  font-size: 14px;
+}
+.file-progress button {
+  margin-left: auto;
+  color: var(--accent);
+  min-height: 44px;
+  min-width: 44px;
+}
+.file-progress svg {
+  animation: file-spin 0.8s linear infinite;
+}
+@keyframes file-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.file-list {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.file-staged .file-list {
+  max-height: min(218px, 28dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.file-sent {
+  width: min(100%, 335px);
+  margin: 0 0 8px auto;
+}
+.file-sent .file-row {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid #e5e6f8;
+  box-shadow: var(--ios-shadow);
+}
+.file-row {
+  width: 100%;
+  min-width: 0;
+  gap: 2px;
+  min-height: 62px;
+  padding: 5px 4px 5px 9px;
+  border-radius: 17px;
+  background: rgba(var(--tint), 0.055);
+}
+.file-row > button:first-child {
+  flex: 1;
+  min-width: 0;
+  min-height: 50px;
+  text-align: left;
+  gap: 10px;
+  color: var(--ink);
+  padding: 0;
+}
+.file-details b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.file-details small {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.file-details em {
+  font-style: normal;
+  color: var(--accent);
+  font-weight: 600;
+}
+.file-row .file-remove {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  background: radial-gradient(circle, #e4e5ef 47%, transparent 49%);
+}
+.file-row .file-remove svg {
+  color: #55596d;
+}
+.file-sent .file-row {
+  padding-right: 14px;
+}
+.file-reuse {
+  margin-left: auto;
+  padding: 0 5px;
+  min-height: 44px;
+  gap: 5px;
+  font-weight: 550;
+  color: var(--accent);
+  font-size: 13px;
+}
+.file-disclosure {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  padding: 5px 3px 9px;
+}
+.file-disclosure button {
+  gap: 4px;
+  font-size: 13px;
+  min-height: 40px;
+  color: var(--accent);
+  text-align: left;
+}
+.file-title {
+  gap: 11px;
+  margin: 9px 0 14px;
+}
+.file-title b {
+  overflow-wrap: anywhere;
+}
+.file-tabs {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  background: var(--ios-fill);
+  border-radius: 16px;
+  margin: 13px 0;
+}
+.file-tabs button {
+  border-radius: 12px;
+  flex: 1;
+  min-height: 42px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.file-tabs button[aria-pressed='true'] {
+  color: var(--ink);
+  background: white;
+  box-shadow: 0 1px 3px #17203e1f;
+  font-weight: 600;
+}
+.file-text {
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.72;
+  white-space: pre-wrap;
+  tab-size: 3;
+  max-height: 44dvh;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  background: #f5f6fc;
+  margin: 12px 0 18px;
+  padding: 16px;
+  border-radius: 17px;
+  overscroll-behavior: contain;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.file-start {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 22px 12px;
+  text-align: center;
+}
+.file-emblem {
+  position: relative;
+  width: 64px;
+  height: 66px;
+  border-radius: 21px;
+  background: linear-gradient(145deg, white, var(--light));
+  border: 1px solid #fff;
+  box-shadow: 0 8px 24px rgba(var(--tint), 0.12);
+}
+.file-start h2 {
+  font-size: 23px;
+  letter-spacing: -0.8px;
+  margin: 20px 0 6px;
+}
+.file-start p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0;
+}
+.file-start > div:last-child {
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 23px;
+}
+.file-start button {
+  background: #ffffffd9;
+  box-shadow: var(--ios-shadow);
+  border-radius: 22px;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 520;
+}
+.file-start button svg {
+  color: var(--accent);
+}
+@media (max-width: 365px) {
+  .file-start button {
+    font-size: 12px;
+    padding-inline: 9px;
+  }
+  .file-start h2 {
+    font-size: 20px;
+  }
+  .file-start > div:last-child {
+    gap: 5px;
+  }
+  .file-row > button:first-child {
+    gap: 7px;
+  }
+}
+@media (max-height: 650px) {
+  .file-start {
+    padding-block: 10px;
+  }
+  .file-emblem {
+    display: none;
+  }
+  .file-start h2 {
+    margin-top: 0;
+  }
+  .file-start > div:last-child {
+    margin-top: 10px;
+  }
+  .file-staged .file-list {
+    max-height: 132px;
+  }
+}
+@media (max-height: 440px) {
+  .file-staged .file-list {
+    max-height: 66px;
+  }
+  .shell:has(.file-staged) .private-hint,
+  .shell:has(.file-staged) .mode-hint {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .file-row,
+  .file-start {
+    animation: panel-in 0.24s ease-out both;
+  }
+}

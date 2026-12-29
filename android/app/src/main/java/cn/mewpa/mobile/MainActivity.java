@@ -114,7 +114,7 @@ public final class MainActivity extends Activity {
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.3");
+        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.4");
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
         WebView.setWebContentsDebuggingEnabled(false);
         browser.setWebViewClient(new WebViewClient() {
@@ -194,7 +194,7 @@ public final class MainActivity extends Activity {
                 Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
                         .setType(images ? "image/*" : audio ? "audio/*" : "*/*")
-                        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, images && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE)
+                        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE)
                         .putExtra(Intent.EXTRA_LOCAL_ONLY, true);
                 try {
                     startActivityForResult(pick, IMPORT);

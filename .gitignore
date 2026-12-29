@@ -42,3 +42,5 @@ stop-trial.cmd
 *.wav
 *.m4a
 *.webm
+
+/public/pdf-cmaps.bin

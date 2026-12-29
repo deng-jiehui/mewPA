@@ -11,7 +11,7 @@ final class WebPolicy {
     static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
             + "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https:; object-src 'none'; "
             + "base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'; "
-            + "worker-src 'none'; manifest-src 'self'";
+            + "worker-src 'self'; manifest-src 'self'";
     private static final Pattern STATIC = Pattern.compile(
             "/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_@.-]+\\.(?:js|mjs|css|webmanifest|json|png|svg|webp|jpg|woff2?|txt|ico)");
 
@@ -51,7 +51,7 @@ final class WebPolicy {
         if (url == null || !url.startsWith(ORIGIN + "/")) return null;
         try {
             String path = URI.create(url).getRawPath();
-            if ("/index.html".equals(path) || "/words.bin".equals(path) || (STATIC.matcher(path).matches() && !path.contains(".."))) {
+            if ("/index.html".equals(path) || "/words.bin".equals(path) || "/pdf-cmaps.bin".equals(path) || (STATIC.matcher(path).matches() && !path.contains(".."))) {
                 return path.substring(1);
             }
         } catch (IllegalArgumentException ignored) { /* 仅允许格式正确的静态资源 */ }

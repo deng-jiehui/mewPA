@@ -1,4 +1,4 @@
-# mewPA 1.2 · 聊天操作与多模态
+# mewPA 1.4 · 聊天操作与多模态
 
 ## 聊天和月簿
 
@@ -29,6 +29,30 @@
 日程按当前手机时区解释。缺少时间时，用户在预览页补充。通讯录不会被读取，联系人姓名需要在目标应用中自行选择。指令解析与预览在设备完成。只有主动点击交接按钮后，相关内容才会交给系统或所选地图服务。目标应用可能不接收所有字段，跳转不代表已经保存或发送。
 
 平台参考包括 [Android 通用 Intent](https://developer.android.com/guide/components/intents-common)、[Apple 短信链接](https://developer.apple.com/library/archive/featuredarticles/iPhoneURLScheme_Reference/SMSLinks/SMSLinks.html)、[Apple 地图链接](https://developer.apple.com/library/archive/featuredarticles/iPhoneURLScheme_Reference/MapLinks/MapLinks.html)、[Google 地图链接](https://developers.google.com/maps/documentation/urls/get-started)及 [iCalendar 格式](https://www.rfc-editor.org/rfc/rfc5545)。
+
+## 发送文件
+
+1. 在聊天点「＋ → 文件」。可同时选择 1 到 3 份，单份不超过 12 MB。文件先在本机读取，等你点发送。
+2. 点文件卡片预览，点右侧的「×」移除。多份文件可以对比。选好后直接发送可自动总结，也可以输入自己的问题，例如「对比两版方案中的日期和人员变动」。
+3. 配对电脑或直连对话模型后可发送。仅本机模式可预览。需要追问时点「用这份文件追问」，再输入问题。普通下一轮不会重发附件。
+4. 问答不会写入本机对话历史。当前页面只保留最近 3 轮文件的提取文字供预览和追问，新建对话或刷新后需重新选取。文件问答不导入账目、不执行指令、不搜索网页、不使用已有的记忆和对话。
+
+<p align="center">
+  <img src="screens/plus.png" alt="加号菜单选择文件" width="38%">
+  <img src="screens/files.png" alt="多文件预览与快捷提问" width="38%">
+</p>
+
+| 格式 | 读取范围 |
+| --- | --- |
+| PDF | 使用随应用发布的 [PDF.js](https://mozilla.github.io/pdf.js/) 和字表提取文字层，最多 200 页。扫描件可以把重要页面截图后从「图片」发送 |
+| DOCX | Word 正文和表格文字。图片、修订删除内容和独立批注不参与分析 |
+| XLSX | 可见工作表的单元格存储值。跳过标记为隐藏的行列。仅读取现有公式结果，不执行公式。日期、格式和实际显示可能不同 |
+| PPTX | 按演示顺序读幻灯片文字，跳过隐藏页和演讲者备注 |
+| TXT、Markdown、CSV、TSV、JSON、日志及常见代码文件 | 作为普通文字读取，不执行代码。支持 UTF-8、带字节顺序标记的 UTF-16 和常见 GB18030 中文文本 |
+
+每份最多提取 25 万字。一次请求的文件文字合计最多约 1.5 万字。超出时按问题匹配并从文件不同位置取样。预览页可以切换「本次发送」和「提取全文」，修改提问会重新选取节选。节选无法支撑对整份长表求和等需要完整数据的操作。
+
+发送给模型的是问题、文件名和对应文字，不上传原始文件。提取文字可能包含个人信息，发送前请核对。应用会拦截部分明显凭证，无法检测所有敏感信息。请勿选择含真实密钥、口令或私密资料的文件。配对时电脑和上游模型服务能读取请求。旧版 Office 文件请先转换为上表支持的格式。文件与图片需分开发送。
 
 ## 图片与小票
 

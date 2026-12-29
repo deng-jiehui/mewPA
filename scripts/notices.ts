@@ -8,7 +8,8 @@ export function notices() {
     string,
     { dev?: boolean; version: string },
   ][]) {
-    if (!path || entry.dev) continue
+    // PDF 阅读器用于 Node 的可选原生画布不参与浏览器或 APK 构建。
+    if (!path || entry.dev || path.startsWith('node_modules/@napi-rs/canvas')) continue
     const name = readdirSync(path).find((n) => /^LICENSE(?:\..*)?$/i.test(n))
     if (!name) throw Error('缺少依赖许可文件 ' + path)
     parts.push(
@@ -18,5 +19,6 @@ export function notices() {
       ].join('\n\n'),
     )
   }
+  parts.push('PDF.js CMaps\n\n' + readFileSync('node_modules/pdfjs-dist/cmaps/LICENSE', 'utf8').trim())
   writeFileSync('dist/THIRD-PARTY.txt', parts.join('\n\n-------------------------\n\n') + '\n')
 }

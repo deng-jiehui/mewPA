@@ -306,7 +306,7 @@ export function Settings({
         <div className="panel guide">
           <h3>
             <ShieldCheck size={17} />
-            mewPA · 1.3 预览版
+            mewPA · 1.4 预览版
           </h3>
           <p>
             {nativeLedger.available

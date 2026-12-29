@@ -3,6 +3,9 @@ import {
   Camera,
   Images,
   FileAudio2,
+  FileText,
+  ChevronRight,
+  LoaderCircle,
   ReceiptText,
   CalendarPlus,
   Mail,
@@ -12,7 +15,8 @@ import {
   ScanLine,
   Wallet,
 } from 'lucide-react'
-import { Sheet, type Toast } from './kit'
+import { Sheet, errorMessage, type Toast } from './kit'
+import { fileAccept, fileCount, readChatFile, type ChatFile } from '../core/chatFiles'
 import { newAction, type DeviceAction } from '../actions/device'
 import { imageFile, prepareImage } from '../core/attachments'
 import { imageCount } from '../core/multimodal'
@@ -26,6 +30,8 @@ interface Props {
   add: (pictures: string[], receipt: boolean) => void
   enter: () => void
   pair: () => void
+  addFiles: (files: ChatFile[]) => void
+  fileSlots: number
   remaining: number
   receipt: boolean
   local: boolean
@@ -42,6 +48,8 @@ export function Toolkit({
   enter,
   pair,
   remaining,
+  fileSlots,
+  addFiles,
   receipt,
   local,
   canSee,
@@ -50,6 +58,10 @@ export function Toolkit({
 }: Props) {
   const photos = useRef<HTMLInputElement>(null)
   const sound = useRef<HTMLInputElement>(null)
+  const documents = useRef<HTMLInputElement>(null)
+  const reading = useRef<AbortController | undefined>(undefined)
+  const [progress, setProgress] = useState('')
+  const [fileError, setFileError] = useState('')
   const bill = useRef(false)
   const stopped = useRef(false)
   const [working, setWorking] = useState(false)
@@ -57,9 +69,45 @@ export function Toolkit({
     stopped.current = false
     return () => {
       stopped.current = true
+      reading.current?.abort()
     }
   }, [])
-  const locked = remaining === 0 || receipt
+  const hasFiles = fileSlots < fileCount
+  const locked = remaining === 0 || receipt || hasFiles
+  const filesLocked = remaining !== imageCount || !fileSlots
+  async function takeFiles(files: File[]) {
+    if (working || filesLocked || !files.length) return
+    setFileError('')
+    if (files.length > fileSlots) {
+      setFileError('本轮还可添加 ' + fileSlots + ' 份文件。请重新选择。')
+      return
+    }
+    const ac = new AbortController()
+    reading.current = ac
+    setWorking(true)
+    const batch: ChatFile[] = []
+    try {
+      for (const [i, file] of files.entries()) {
+        setProgress('正在本机读取 ' + (i + 1) + ' / ' + files.length)
+        const doc = await readChatFile(file, ac.signal)
+        if (batch.some((f) => f.name === doc.name && f.text === doc.text))
+          throw Error('重复选择了同一份文件。')
+        batch.push(doc)
+      }
+      if (!ac.signal.aborted) addFiles(batch)
+    } catch (e) {
+      if (!ac.signal.aborted)
+        setFileError(
+          (files.length > 1 ? '第 ' + (batch.length + 1) + ' 份未能读取，本次未添加。' : '') +
+            errorMessage(e),
+        )
+    } finally {
+      if (!ac.signal.aborted) {
+        setProgress('')
+        setWorking(false)
+      }
+    }
+  }
   const choose = (asBill: boolean) => {
     if (locked || (asBill && remaining !== imageCount)) return
     bill.current = asBill
@@ -100,26 +148,66 @@ export function Toolkit({
           <Camera />
           拍照
         </button>
-        <button disabled={working || remaining !== imageCount} onClick={() => choose(true)}>
-          <ReceiptText />
-          小票记账
+        <button
+          aria-label="文件"
+          disabled={working || filesLocked}
+          onClick={() => documents.current?.click()}
+        >
+          <FileText />
+          文件
         </button>
         <button disabled={working || !voice || local} onClick={() => sound.current?.click()}>
           <FileAudio2 />
           音频
         </button>
       </div>
+      {progress && (
+        <div className="file-progress" role="status">
+          <LoaderCircle size={18} />
+          {progress}
+          <button type="button" onClick={close}>
+            取消
+          </button>
+        </div>
+      )}
+      {fileError && (
+        <div role="alert" className="notice file-problem">
+          {fileError}
+        </div>
+      )}
       <p className="fine tool-description">
-        {working
+        {working && !progress
           ? '正在本机处理图片…'
-          : local
-            ? '仅本机模式不发送附件。'
+          : remaining !== imageCount
+            ? '文件与图片请分开发送。'
+            : fileSlots === 0
+              ? '本轮已添加 3 份文件。移除后可以更换。'
+              : '支持 PDF、Word、Excel、PPT 和文本。限 3 份，每份最多 12 MB。'}
+        {local
+          ? '仅本机模式可以预览，不能发送附件。'
+          : hasFiles
+            ? '文件与图片请分开发送。'
             : !canSee
-              ? '识图需要支持图片的模型。配对电脑后还能转写音频。'
-              : voice
-                ? '点发送才会把图片交给模型。语音由配对电脑转写。请先遮住账号和配对码。'
-                : '图片在点发送后交给模型。音频文件需要支持转写的电脑。'}
+              ? '识图需要支持图片的模型。'
+              : !voice
+                ? '转写音频需配对电脑。'
+                : ''}
       </p>
+      <button
+        className="tool-receipt"
+        aria-label="小票记账"
+        disabled={working || hasFiles || remaining !== imageCount}
+        onClick={() => choose(true)}
+      >
+        <span>
+          <ReceiptText size={21} />
+        </span>
+        <div>
+          <b>小票记账</b>
+          <small>选择一张小票，核对后记入月簿</small>
+        </div>
+        <ChevronRight size={17} />
+      </button>
       <h3>手机操作</h3>
       <div className="tool-grid device-tools">
         <button disabled={working} onClick={() => edit(newAction('calendar'))}>
@@ -162,6 +250,19 @@ export function Toolkit({
           const files = Array.from(e.target.files || [])
           e.target.value = ''
           void take(files)
+        }}
+      />
+      <input
+        type="file"
+        hidden
+        multiple
+        ref={documents}
+        accept={fileAccept}
+        aria-label="选择聊天文件"
+        onChange={(e) => {
+          const list = Array.from(e.target.files || [])
+          e.target.value = ''
+          void takeFiles(list)
         }}
       />
       <input

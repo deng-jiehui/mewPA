@@ -34,7 +34,7 @@ function surface(preexisting: boolean) {
   const caches = {
     keys: async () => [...(preexisting ? [oldKey] : []), 'mewpa:' + phoneApp + ':new', 'other-app'],
     delete: async (k: string) => removed.push(k),
-    open: async () => ({ addAll: async () => {} }),
+    open: async () => ({ addAll: async () => {}, keys: async () => [] }),
   }
   runInNewContext(readFileSync(new URL('../scripts/worker.js', import.meta.url), 'utf8'), {
     self,
@@ -70,4 +70,75 @@ test('全新安装不重新导航，避免中断已开始的配对', async () =>
   await page.fire('activate')
   assert.deepEqual(page.links, [])
   assert.deepEqual(page.removed, [])
+})
+
+test('版本升级保留活动页面依赖的上一版代码，清理原缓存，不保留旧首页、附件、查询和旧数据', async () => {
+  const previous = 'mewpa:' + phoneApp + ':old'
+  const bundle = phoneApp + 'assets/Toolkit-91xy00xB.js'
+  const records = new Map<string, Map<string, string>>([
+    [
+      previous,
+      new Map([
+        [bundle, 'old-toolkit'],
+        [phoneApp + 'index.html', 'old'],
+        [phoneApp + 'words.bin', 'old-table'],
+        [phoneApp + 'assets/notes.pdf', 'private'],
+        [bundle + '?arg=private', 'with-query'],
+      ]),
+    ],
+  ])
+  const exposed: Record<string, (event: any) => void> = {}
+  const caches = {
+    keys: async () => [...records.keys()],
+    delete: async (key: string) => records.delete(key),
+    open: async (key: string) => {
+      if (!records.has(key)) records.set(key, new Map())
+      const entries = records.get(key)!
+      const url = (r: Request | string) => (typeof r === 'string' ? r : r.url)
+      return {
+        keys: async () => Array.from(entries.keys()).map((u) => new Request(u)),
+        match: async (r: Request | string) => entries.get(url(r)),
+        put: async (r: Request | string, v: string) => entries.set(url(r), v),
+        addAll: async (reqs: Request[]) => reqs.forEach((r) => entries.set(r.url, 'fresh')),
+      }
+    },
+  }
+  const self = {
+    registration: { scope: phoneApp },
+    clients: { matchAll: async () => [{ url: phoneApp + '#chat' }], claim: async () => {} },
+    skipWaiting: async () => {},
+    addEventListener: (n: string, fn: (ev: unknown) => void) => {
+      exposed[n] = fn
+    },
+  }
+  runInNewContext(readFileSync(new URL('../scripts/worker.js', import.meta.url), 'utf8'), {
+    self,
+    URL,
+    Request,
+    FILES: ['index.html', 'assets/Toolkit-99zz77AA.js'],
+    VERSION: 'current',
+    caches,
+    fetch: async () => 'not-found',
+  })
+  let task: Promise<unknown> | undefined
+  const schedule = (p: Promise<unknown>) => {
+    task = p
+  }
+  exposed.install({ waitUntil: schedule })
+  await task
+  exposed.activate({ waitUntil: schedule })
+  await task
+  async function request(path: string, method = 'GET') {
+    task = undefined
+    exposed.fetch({ request: { method, url: path, mode: 'cors' }, respondWith: schedule })
+    return task
+  }
+  assert.equal(await request(bundle), 'old-toolkit')
+  assert.equal(await request(phoneApp + 'index.html'), 'fresh')
+  assert.equal(await request(phoneApp + 'assets/notes.pdf'), undefined)
+  assert.equal(await request(bundle + '?arg=private'), undefined)
+  assert.equal(await request(bundle, 'POST'), undefined)
+  assert.equal(records.has(previous), false)
+  const contents = [...records.values()].flatMap((r) => [...r.values()])
+  assert.deepEqual(contents.sort(), ['fresh', 'fresh', 'old-toolkit'])
 })

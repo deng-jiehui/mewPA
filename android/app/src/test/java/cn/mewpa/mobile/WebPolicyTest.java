@@ -13,6 +13,13 @@ public final class WebPolicyTest {
         check(WebPolicy.isPage(host + "/index.html"));
         check("words.bin".equals(WebPolicy.asset(host + "/words.bin")));
         check(WebPolicy.asset(host + "/other.bin") == null);
+        check("pdf-cmaps.bin".equals(WebPolicy.asset(host + "/pdf-cmaps.bin")));
+        check("assets/pdf.worker.min-z12a8B_a.mjs".equals(WebPolicy.asset(host + "/assets/pdf.worker.min-z12a8B_a.mjs")));
+        check(WebPolicy.CSP.contains("worker-src 'self'"));
+        check(!WebPolicy.CSP.contains("unsafe-eval"));
+        check(WebPolicy.asset(host + "/private.pdf") == null);
+        check(WebPolicy.asset(host + "/assets/documents/notes.docx") == null);
+        check(!WebPolicy.service(host + "/pdf-cmaps.bin", true));
         check(WebPolicy.isPage(host + "/index.html#ledger"));
         check(!WebPolicy.isPage(host + ".invalid/index.html"));
         check(!WebPolicy.isPage("http://appassets.androidplatform.net/index.html"));

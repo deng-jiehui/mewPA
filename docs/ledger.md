@@ -63,7 +63,7 @@ npx tsx --test tests/ledger*.test.ts
 pwsh -File .\android\build.ps1 -Jdk 'JDK 17 安装目录'
 ```
 
-Windows 独立脚本只下载并校验指定版本的公开工具。使用 Google Maven 的 AAPT2 8.12.0-13700139、D8 8.12.30、apksig 8.12.0，以及只用作编译类库的 Robolectric Android 15。参考 [AAPT2](https://developer.android.com/tools/aapt2)、[D8](https://developer.android.com/tools/d8) 和 [APK 签名](https://developer.android.com/tools/apksigner)。正常构建需要 Node.js 22.12+、PowerShell 7、JDK 17。缓存齐全后可追加 `-Offline`。输出 `android/release/mewPA-1.3-debug.apk`，应用标识为 `cn.mewpa.mobile`，最低 Android 8.1 和较新的系统 WebView。调试签名只保存在构建机临时工具缓存，升级安装须使用同一签名。正式发布请使用自管签名。
+Windows 独立脚本只下载并校验指定版本的公开工具。使用 Google Maven 的 AAPT2 8.12.0-13700139、D8 8.12.30、apksig 8.12.0，以及只用作编译类库的 Robolectric Android 15。参考 [AAPT2](https://developer.android.com/tools/aapt2)、[D8](https://developer.android.com/tools/d8) 和 [APK 签名](https://developer.android.com/tools/apksigner)。正常构建需要 Node.js 22.13+、PowerShell 7、JDK 17。缓存齐全后可追加 `-Offline`。输出 `android/release/mewPA-1.4-debug.apk`，应用标识为 `cn.mewpa.mobile`，最低 Android 8.1 和较新的系统 WebView。调试签名只保存在构建机临时工具缓存，升级安装须使用同一签名。正式发布请使用自管签名。
 
 标准 Android 工程位于 `android/`，面向 Android 15。已有 SDK 35、JDK 17、Gradle 8.13 时，可在网页构建后进入 `android/` 执行 `gradle :app:assembleDebug`。独立打包和 Android Gradle 插件使用不同签名来源，切换版本前请先备份数据。
 

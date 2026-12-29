@@ -147,3 +147,38 @@ test('伪造地址、附件格式和超出单次传输容量的输入无法触�
   }
   assert.equal(upstream.length, 0)
 })
+
+test('长文件问答复用现有电脑加密通道，中文问题和多个文档不超出实际传输限制', async (t) => {
+  const { relay, frames, upstream } = await setup(t, '这份文档有三项工作。')
+  const v = fresh()
+  const files = ['第一份', '第二份', '第三份'].map((title, i) => ({
+    format: 'txt',
+    name: title + '.txt',
+    size: 120000,
+    text: title + '\n' + (i === 1 ? '报告主题。\n' : '费用标准。').repeat(5500) + '\n文末',
+  }))
+  const result = await runAgent(v, '按文档说明工作。'.repeat(340), {
+    relay,
+    files,
+    ledger: async () => {
+      throw Error('不能读取账本')
+    },
+  })
+  assert.ok(result.volatile)
+  assert.equal(result.turn.trace.paired, true)
+  assert.equal(result.turn.answer, '这份文档有三项工作。')
+  assert.equal(upstream.length, 1)
+  const { messages } = upstream[0].payload
+  assert.ok(messages.every((m: { content: string }) => m.content.length <= 16000))
+  assert.match(JSON.stringify(messages), /第一份/)
+  assert.match(JSON.stringify(messages), /第三份/)
+  assert.match(JSON.stringify(messages), /节选/)
+  assert.doesNotMatch(frames.join(''), /第一份|费用标准|按文档说明/)
+  const second = await runAgent(v, '', {
+    relay,
+    files: [{ ...files[1], text: '短文' }],
+    ledger: async () => null,
+  })
+  assert.match(second.turn.question, /总结|概括/)
+  assert.equal(upstream.length, 2)
+})

@@ -4,7 +4,8 @@ import { choose, topicFor } from './routines'
 import { webSearch, avoidsWeb, planQueries } from './search'
 import { searchConversation } from './chatSearch'
 import { subjectOf, weatherIntent, needsCity } from './publicTopics'
-import { askModel } from './model'
+import { askFiles, askModel } from './model'
+import { excerpts, filePrompt, type ChatFile } from './chatFiles'
 import { deviceAction } from '../actions/device'
 import { ledgerIntent, planLedger } from '../actions/ledger'
 import type { LedgerState } from '../ledger/ledger'
@@ -12,6 +13,7 @@ import { bm25 } from './ranking'
 import { readRelayReport, relayCall, relayMessage, type RelayOptions } from './relay'
 
 export interface Session extends RelayOptions {
+  files?: ChatFile[]
   pictures?: string[]
   receipt?: boolean
   lastLedgerId?: string
@@ -115,6 +117,7 @@ function extract(t: Turn, labels: string[]) {
 export async function runAgent(v: Vault, input: string, session: Session): Promise<Result> {
   const question =
     input.trim() ||
+    (session.files?.length ? filePrompt : '') ||
     (session.pictures?.length
       ? session.receipt
         ? '识别小票并核对账目'
@@ -155,6 +158,32 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     turn.action = opts.action
     turn.localOnly = !!opts.private
     return { turn, write: opts.write, volatile: !!opts.private || temp || !setup.history }
+  }
+  if (session.files?.length) {
+    if (session.pictures?.length || session.receipt) throw Error('文件与图片请分开发送。')
+    if (
+      mode === 'local' ||
+      /(?:不(?:要|可|准|能|用|希望)?|请勿|别|禁止|严禁)(?:将|把)?(?:这份|此)?(?:附件|文件|资料|内容)?(?:发给模型|联[网網]|上网|上传|外发|对外发送|发送给)|(?:只(?:能)?|仅(?:限)?)(?:在)?(?:本地|本机|手机上)|offline only|do not (?:upload|send)/iu.test(
+        question,
+      )
+    )
+      return finish('文件未发送。可在手机上查看已提取的文字。', { private: true })
+    if (!setup.useModel)
+      return finish('文件未发送。请先配对电脑或连接对话模型。', { private: true, action: 'settings' })
+    if (blocked(question)) return finish('问题可能含有敏感信息，文件未发送。', { private: true })
+    session.signal?.throwIfAborted()
+    const data = excerpts(session.files, question)
+    session.step?.(data.some((f) => f.partial) ? '正在分析文件节选' : '正在分析文件')
+    let answer: string
+    try {
+      answer = await askFiles(setup, session, question, data)
+    } catch (error) {
+      if (session.signal?.aborted) throw error
+      throw Error(session.relay ? relayMessage(error) : '文件分析失败，请检查模型连接后重试。')
+    }
+    turn.files = session.files
+    trace.method = 'model'
+    return finish(answer, { private: true })
   }
   if (session.pictures?.length) {
     if (!setup.useModel || mode === 'local' || avoidsWeb(question))
@@ -467,7 +496,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
 
 export function commitResult(state: Vault, chatId: string, result: Result) {
   const { turn, write, volatile } = result
-  if (turn.task || turn.pictures) return
+  if (turn.task || turn.pictures || turn.files) return
   if (write) {
     if (!state.settings.memory) throw Error('记忆已关闭，未写入')
     const m = learn(state, write, turn.at, 'chat', { sourceTurn: turn.id })

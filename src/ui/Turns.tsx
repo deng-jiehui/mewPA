@@ -300,6 +300,17 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
             <Feather size={15} />
             {stateLabel(t)} · {new Date(t.at).toLocaleString('zh-CN')}
           </p>
+          {t.files && (
+            <>
+              <h3>本次文件</h3>
+              {t.files.map((f, i) => (
+                <p className="fine" key={i}>
+                  文件 {i + 1} · {f.name}
+                </p>
+              ))}
+              <p className="fine">只分析本轮发送的文字。点对话中的文件卡片可核对具体内容。</p>
+            </>
+          )}
           <h3>引用的记忆</h3>
           {notes.length ? (
             notes.map((n) => (
