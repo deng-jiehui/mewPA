@@ -50,6 +50,7 @@
 - 导入支持 UTF-8、GB18030 和带标识的 UTF-16LE CSV。限制单文件 12 MB、3 万数据行。Excel 读取标准单表及共享字符串，拒绝宏、公式、文档类型声明、超大压缩内容及不支持的日期基准。导入前展示预计净额、重复、待核对、忽略和异常数量。预览不改动账本。
 - 内部使用整数分。净支出等于当月已确认消费减去当月已确认退款，按平台显示时间归属月份。跨月退款可产生负净额。分类和渠道按消费原额展示。收入、个人往来、不计入及待核对均排除在净支出外。
 - 优先用平台交易号或通知标识的摘要去重。同一订单的退款与消费分开处理，若消费行带退款状态，需要人工确认原支出是否仍应记入。没有可靠交易号时用时间、来源、方向、金额、商户、商品和同类行出现序号辅助去重。不同来源的同渠道同额记录或两次通知，时间相差不超过 5 分钟时先进入核对。缺少标识、历史状态变化、一个平台切换多个账号或通知延迟都可能漏检。
+- 聊天里选文件与导入月簿是两种操作。单独选择账单并确认「发送整表」时，所有可见字段会交给模型，包括单号和备注。切换到「仅汇总」可以减少外发数据。[查看授权范围](files.md)。
 - 账本使用当前应用的 IndexedDB，按设备身份隔离。打开月簿、统计、编辑和导入不需要模型。聊天查账先只发送你的问题及必要的查询范围，确认后将预览数据发给模型。应用不会把订单号、交易备注、通知原文和备份自动放进查询请求，也不会把月簿数据交给公开搜索。
 - Android 的[通知监听权限](https://developer.android.com/reference/android/service/notification/NotificationListenerService)在系统层面范围较广。应用先检查微信与支付宝的包名，排除常驻、分组摘要和非指定标题，再在本机内存中匹配有限的交易句式并过滤验证码、登录、安全提示、失败和多金额消息。消息样式的明确支付提醒只提取供本人核对的金额，普通消息不会作为支出。暂存区只保存结构化记录、渠道状态和去重摘要，不保存整条通知或原始通知键。支付成功且来源明确的记录可自动入账，转账需要人工确认，收款或用途不明确的通知可能被跳过。
 - 无法保证每笔通知都能识别。实际消息格式、应用分身、锁屏脱敏、厂商后台限制和系统受限权限都可能影响结果。请定期用官方账单补录。停止采集会清除原生未交接通知，系统权限需自行另行撤销。已经入账的记录保留，使用“清空账本”可清掉全部明细并停止采集。已下载备份和原始邮件需自行管理。
@@ -73,7 +74,7 @@ npx tsx --test tests/ledger*.test.ts
 pwsh -File .\android\build.ps1 -Jdk 'JDK 17 安装目录'
 ```
 
-Windows 独立脚本只下载并校验指定版本的公开工具。使用 Google Maven 的 AAPT2 8.12.0-13700139、D8 8.12.30、apksig 8.12.0，以及只用作编译类库的 Robolectric Android 15。参考 [AAPT2](https://developer.android.com/tools/aapt2)、[D8](https://developer.android.com/tools/d8) 和 [APK 签名](https://developer.android.com/tools/apksigner)。正常构建需要 Node.js 22.13+、PowerShell 7、JDK 17。缓存齐全后可追加 `-Offline`。输出 `android/release/mewPA-1.8.1-debug.apk`，应用标识为 `cn.mewpa.mobile`，最低 Android 8.1 和较新的系统 WebView。调试签名只保存在构建机临时工具缓存，升级安装须使用同一签名。正式发布请使用自管签名。
+Windows 独立脚本只下载并校验指定版本的公开工具。使用 Google Maven 的 AAPT2 8.12.0-13700139、D8 8.12.30、apksig 8.12.0，以及只用作编译类库的 Robolectric Android 15。参考 [AAPT2](https://developer.android.com/tools/aapt2)、[D8](https://developer.android.com/tools/d8) 和 [APK 签名](https://developer.android.com/tools/apksigner)。正常构建需要 Node.js 22.13+、PowerShell 7、JDK 17。缓存齐全后可追加 `-Offline`。输出 `android/release/mewPA-1.8.2-debug.apk`，应用标识为 `cn.mewpa.mobile`，最低 Android 8.1 和较新的系统 WebView。调试签名只保存在构建机临时工具缓存，升级安装须使用同一签名。正式发布请使用自管签名。
 
 标准 Android 工程位于 `android/`，面向 Android 15。已有 SDK 35、JDK 17、Gradle 8.13 时，可在网页构建后进入 `android/` 执行 `gradle :app:assembleDebug`。独立打包和 Android Gradle 插件使用不同签名来源，切换版本前请先备份数据。
 
