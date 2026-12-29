@@ -1,5 +1,7 @@
 import { type Turn, type Memory, type Mode, type Vault, type Chat, uid, emptyTrace } from './state'
 import { current, rankMemories, learn, detectNote, blocked } from './memory'
+import { recallMedia, mediaNames } from './mediaMemory'
+import { askPictures, parseReceipt } from './multimodal'
 import { choose, topicFor } from './routines'
 import { webSearch, avoidsWeb, planQueries } from './search'
 import { searchConversation } from './chatSearch'
@@ -208,7 +210,6 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       })
     if (blocked(question)) return finish('问题含有敏感信息，图片未发送。', { private: true })
     session.step?.(session.receipt ? '正在识别小票' : '正在查看图片')
-    const { askPictures, parseReceipt } = await import('./multimodal')
     const receipt = !!session.receipt
     let text: string
     try {
@@ -300,7 +301,6 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     setup.memory &&
     /照片|图片|图里|张图|截图|语音|音频|录音|转写|文档|文件|附件|表格|PDF/i.test(question)
   ) {
-    const { recallMedia, mediaNames } = await import('./mediaMemory')
     const recall = recallMedia(v, question, now)
     if (recall && (recall.items.length || /保存|记忆里|记住的/.test(question))) {
       trace.notes = recall.items.map((m) => m.id)

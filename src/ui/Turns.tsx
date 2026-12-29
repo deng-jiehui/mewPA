@@ -1,6 +1,6 @@
-import { Fragment, useState, lazy, Suspense, type ReactNode } from 'react'
-const MediaMemory = lazy(() => import('./MediaMemory').then((m) => ({ default: m.MediaMemory })))
-const ReadAloud = lazy(() => import('./Voice').then((x) => ({ default: x.ReadAloud })))
+import { Fragment, useState, type ReactNode } from 'react'
+import { MediaMemory } from './MediaMemory'
+import { ReadAloud } from './Voice'
 import {
   ArrowUpRight,
   BookmarkPlus,
@@ -186,15 +186,13 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
       <CitedAnswer turn={t} />
       {children}
       {!web && !!t.modality && !t.temporary && v.settings.memory && (
-        <Suspense fallback={null}>
-          <MediaMemory
-            turn={t}
-            v={v}
-            change={change}
-            toast={toast}
-            open={() => go('memory', t.question)}
-          />
-        </Suspense>
+        <MediaMemory
+          turn={t}
+          v={v}
+          change={change}
+          toast={toast}
+          open={() => go('memory', t.question)}
+        />
       )}
       {t.localOnly && t.action === 'memory' && notes.some((m) => m.media?.thumbnails?.length) && (
         <div className="memo-gallery">
@@ -271,24 +269,12 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
         >
           <Copy />
         </button>
-        {(!t.localOnly || !!t.pictures) && !t.task && (
-          <Suspense fallback={null}>
-            <ReadAloud text={t.answer} toast={toast} />
-          </Suspense>
-        )}
+        {(!t.localOnly || !!t.pictures) && !t.task && <ReadAloud text={t.answer} toast={toast} />}
         {canLearn && (
-          <>
-            <button aria-label="有帮助" onClick={() => feedback('ok')}>
-              <ThumbsUp />
-            </button>
-            <button aria-label="不合适" onClick={() => feedback('bad')}>
-              <ThumbsDown />
-            </button>
-            <button aria-label="调整回答习惯" onClick={() => setSheet('habit')}>
-              <SlidersHorizontal />
-              调整
-            </button>
-          </>
+          <button aria-label="反馈与调整回答习惯" onClick={() => setSheet('habit')}>
+            <SlidersHorizontal />
+            反馈
+          </button>
         )}
         {t.feedback && (
           <span>
@@ -307,7 +293,18 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
         </button>
       </div>
       {sheet === 'habit' && (
-        <Sheet title="下次怎么回答？" onClose={() => setSheet(undefined)}>
+        <Sheet title="回答反馈" onClose={() => setSheet(undefined)}>
+          <div className="feedback-options">
+            <button className="soft-btn" onClick={() => feedback('ok')}>
+              <ThumbsUp size={18} />
+              有帮助
+            </button>
+            <button className="soft-btn" onClick={() => feedback('bad')}>
+              <ThumbsDown size={18} />
+              不合适
+            </button>
+          </div>
+          <h3>下次怎么回答？</h3>
           <p className="fine">只在「{topics[t.topic]}」场景试用，可在「记忆 → 偏好」中回退。</p>
           {(Object.keys(habits) as Habit[])
             .filter((h) => supports(t.topic, h))

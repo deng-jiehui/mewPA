@@ -29,8 +29,8 @@
 .tool-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin: 11px 0 12px;
+  gap: 10px;
+  margin: 10px 0 12px;
 }
 .tool-grid button,
 .photo-controls button {
@@ -46,24 +46,31 @@
   min-height: 78px;
 }
 .tool-grid button {
-  background: linear-gradient(150deg, #f7f8fe, #eeefff);
-  border: 1px solid #e4e6f7;
+  background: transparent;
+  min-height: 84px;
+  font-size: 14px;
 }
 .tool-grid svg {
   color: var(--accent);
-  stroke-width: 1.65;
-  width: 23px;
-  height: 23px;
-}
-.device-tools button {
-  background: linear-gradient(150deg, #f3fbfa, #e6f8f3);
-  border-color: #ddf2ed;
+  stroke-width: 1.75;
+  width: 48px;
+  height: 48px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--light);
 }
 .device-tools svg {
-  color: #12816c;
+  color: #087b68;
+  background: #e0f7f0;
 }
-.tool-description {
-  margin: 0 0 17px;
+.sheet-box .tool-description {
+  margin: 10px 0 21px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.tool-more {
+  padding-top: 16px;
+  border-top: 1px solid var(--ios-divider);
 }
 .tool-more,
 .task-controls,
@@ -365,17 +372,6 @@
     box-shadow: 0 0 0 18px transparent;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .draft-card,
-  .transaction-card,
-  .picture-set img,
-  .tool-grid button {
-    animation: panel-in 0.26s ease-out backwards;
-  }
-  .tool-grid button:nth-child(even) {
-    animation-delay: 0.06s;
-  }
-}
 @media (max-width: 365px) {
   .compose-actions {
     gap: 3px;
@@ -401,10 +397,10 @@
     padding-inline: 9px;
   }
   .tool-grid {
-    gap: 5px;
+    gap: 6px;
   }
   .tool-grid button {
-    font-size: 12px;
+    font-size: 13px;
   }
 }
 @media (max-height: 600px) {

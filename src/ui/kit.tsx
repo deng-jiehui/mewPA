@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, Check, X, type LucideIcon } from 'lucide-react'
 import type { Vault } from '../core/state'
 
@@ -69,7 +69,7 @@ export function Sheet({
   const [feedback, setFeedback] = useState('')
   const latest = useRef(onClose)
   latest.current = onClose
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = ref.current!
     node.showModal()
     const notify = (e: Event) => setFeedback((e as CustomEvent<string>).detail)

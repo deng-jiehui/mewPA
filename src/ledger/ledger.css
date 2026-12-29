@@ -22,11 +22,11 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 4px 15px 24px;
+  padding: 10px var(--gutter, 18px) 28px;
   container-type: inline-size;
   min-width: 0;
   flex: 1 1 auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   position: relative;
 }
 .ml-page :is(button, select, input) {
@@ -319,8 +319,8 @@
 .ml-choices {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 11px;
-  margin: 12px 0;
+  gap: 12px;
+  margin: 17px 0;
 }
 .ml-page :is(.ml-primary, .ml-soft, .ml-danger) {
   width: 100%;
@@ -355,8 +355,8 @@
     0 3px 12px #38445a06,
     inset 0 0 0 1px #ebeef075;
   border-radius: 17px;
-  padding: 15px;
-  margin: 12px 0;
+  padding: 17px;
+  margin: 17px 0;
   min-width: 0;
 }
 .ml-card.ml-tight {
@@ -574,7 +574,7 @@
   font-size: 14px;
 }
 .ml-sheet::backdrop {
-  background: #24174773;
+  background: rgba(22, 25, 47, 0.38);
 }
 .ml-dialog-head {
   position: sticky;
@@ -596,14 +596,14 @@
   background: #f6f4fb;
 }
 .ml-dialog-body {
-  padding: 16px 19px calc(21px + var(--safe-bottom, 0px));
+  padding: 20px var(--gutter, 19px) calc(25px + var(--safe-bottom, 0px));
 }
 .ml-sheet label {
   font-size: 13px;
   font-weight: 500;
   display: block;
   color: var(--ml-muted);
-  margin-bottom: 12px;
+  margin-bottom: 16px;
   min-width: 0;
 }
 .ml-sheet form .ml-pair {
@@ -618,8 +618,8 @@
   padding: 10px;
   color: var(--ml-ink);
   font-size: 16px;
-  min-height: 45px;
-  margin-top: 5px;
+  min-height: 46px;
+  margin-top: 7px;
 }
 .ml-sheet .ml-currency {
   font-weight: 700;

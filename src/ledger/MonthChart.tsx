@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { ChartNoAxesColumn, EyeOff } from 'lucide-react'
 
 type Daily = Record<number, number>
@@ -10,7 +10,15 @@ export function spendDays(month: string, daily: Daily) {
   return values.map((amount, i) => ({ day: i + 1, amount, proportion: amount / max }))
 }
 
-export function MonthChart({ month, daily, hidden }: { month: string; daily: Daily; hidden: boolean }) {
+export const MonthChart = memo(function MonthChart({
+  month,
+  daily,
+  hidden,
+}: {
+  month: string
+  daily: Daily
+  hidden: boolean
+}) {
   const days = spendDays(month, daily)
   const [selected, setSelected] = useState<number>()
   const last = days
@@ -66,9 +74,9 @@ export function MonthChart({ month, daily, hidden }: { month: string; daily: Dai
       </div>
     </figure>
   )
-}
+})
 
-export function CategoryBars({
+export const CategoryBars = memo(function CategoryBars({
   totals,
   colors,
   hidden,
@@ -89,4 +97,4 @@ export function CategoryBars({
       ))}
     </div>
   )
-}
+})

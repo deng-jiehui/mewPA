@@ -1,5 +1,5 @@
 import { saveDocument } from '../ui/saveDocument'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import {
   ArrowDownToLine,
@@ -138,11 +138,13 @@ const origin: Record<Entry['origin'], string> = {
   notification: '通知',
   bill: '账单',
 }
-const amount = (n: number) =>
-  (Math.abs(n) / 100).toLocaleString('zh-CN', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
+const currency = new Intl.NumberFormat('zh-CN', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+const amount = (n: number) => currency.format(Math.abs(n) / 100)
+const moneyText = (c: number, hidden: boolean) =>
+  hidden ? '••••' : (c < 0 ? '−' : '') + '¥' + amount(c)
 const currentMonth = () => nowLocal().slice(0, 7)
 const monthLabel = (v: string) => v.slice(0, 4) + ' 年 ' + Number(v.slice(5)) + ' 月'
 const iconTint: Record<string, string> = {
@@ -203,7 +205,7 @@ function PanelDialog({
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = ref.current!
     node.showModal()
     return () => node.close()
@@ -228,6 +230,47 @@ function PanelDialog({
     </dialog>
   )
 }
+const EntryList = memo(function EntryList({
+  entries,
+  limit,
+  hidden,
+  open,
+}: {
+  entries: Entry[]
+  limit: number
+  hidden: boolean
+  open: (value: Panel, row?: Entry) => void
+}) {
+  return entries.slice(0, limit).map((r) => (
+    <button
+      type="button"
+      key={r.id}
+      className="ml-line"
+      onClick={() => open(r.pending ? 'review' : 'details', r)}
+    >
+      <Badge name={r.category} />
+      <span className="ml-description">
+        <strong>{r.merchant}</strong>
+        <small>
+          {r.pending ? REASONS[r.pending] : r.category} · {SOURCES[r.source]} ·{' '}
+          {r.occurredAt.slice(5, 10)}
+        </small>
+      </span>
+      <span
+        className={
+          r.pending ? 'ml-amber' : r.kind === 'refund' || r.kind === 'income' ? 'ml-green' : 'ml-amount'
+        }
+      >
+        {!hidden &&
+          !r.pending &&
+          (r.kind === 'expense' ? '−' : r.kind === 'refund' || r.kind === 'income' ? '+' : '')}
+        {moneyText(r.amountFen, hidden)}
+        <small>{r.pending ? '待核对' : KINDS[r.kind]}</small>
+      </span>
+    </button>
+  ))
+})
+
 export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
   const [state, setState] = useState<LedgerState>({ version: 0, rows: [] })
   const [month, setMonth] = useState(currentMonth)
@@ -348,13 +391,16 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
     return () => clearTimeout(token)
   }, [feedback])
 
-  function open(value: Panel, row?: Entry) {
-    setFailure('')
-    setFeedback('')
-    editing.current = state.version
-    setEntryId(row?.id || '')
-    setPanel(value)
-  }
+  const open = useCallback(
+    (value: Panel, row?: Entry) => {
+      setFailure('')
+      setFeedback('')
+      editing.current = state.version
+      setEntryId(row?.id || '')
+      setPanel(value)
+    },
+    [state.version],
+  )
   function go(value: Tab) {
     close()
     setTab(value)
@@ -386,7 +432,10 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
   const monthly = useMemo(() => rows.filter((e) => e.occurredAt.startsWith(month + '-')), [rows, month])
   const summary = useMemo(() => summarize(monthly, month), [monthly, month])
   const checking = useMemo(() => rows.filter((r) => !!r.pending), [rows])
-  const current = rows.find((r) => r.id === entryId)
+  const current = useMemo(
+    () => (entryId ? rows.find((r) => r.id === entryId) : undefined),
+    [entryId, rows],
+  )
   const plan = useMemo(() => (preview ? planBatch(rows, preview.rows) : null), [preview, rows])
   const selected = useMemo(() => {
     const key = query.trim().toLocaleLowerCase()
@@ -398,7 +447,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
         (!key || [r.merchant, r.description, r.note].some((s) => s.toLocaleLowerCase().includes(key))),
     )
   }, [monthly, channel, group, type, query])
-  const money = (c: number) => (hidden ? '••••' : (c < 0 ? '−' : '') + '¥' + amount(c))
+  const money = (c: number) => moneyText(c, hidden)
   const draft = useMemo(() => initialDraft(prefill), [prefill])
   const date =
     current?.occurredAt.slice(0, 10) ||
@@ -483,40 +532,6 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
     })
   }
 
-  function list(entries: Entry[], onlyRecent = false) {
-    return entries.slice(0, onlyRecent ? 4 : limit).map((r) => (
-      <button
-        type="button"
-        key={r.id}
-        className="ml-line"
-        onClick={() => open(r.pending ? 'review' : 'details', r)}
-      >
-        <Badge name={r.category} />
-        <span className="ml-description">
-          <strong>{r.merchant}</strong>
-          <small>
-            {r.pending ? REASONS[r.pending] : r.category} · {SOURCES[r.source]} ·{' '}
-            {r.occurredAt.slice(5, 10)}
-          </small>
-        </span>
-        <span
-          className={
-            r.pending
-              ? 'ml-amber'
-              : r.kind === 'refund' || r.kind === 'income'
-                ? 'ml-green'
-                : 'ml-amount'
-          }
-        >
-          {!hidden &&
-            !r.pending &&
-            (r.kind === 'expense' ? '−' : r.kind === 'refund' || r.kind === 'income' ? '+' : '')}
-          {money(r.amountFen)}
-          <small>{r.pending ? '待核对' : KINDS[r.kind]}</small>
-        </span>
-      </button>
-    ))
-  }
   const nativeNote = nativeLedger.available ? paymentState(status) : '网页和 iPhone 可导入账单'
   const hints = status?.hints ?? []
   const missing = status?.hintCount ?? hints.length
@@ -798,7 +813,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
               )}
               <section className="ml-card">
                 {title('最近明细', '查看全部', () => go('明细'))}
-                {list(monthly, true)}
+                <EntryList entries={monthly} limit={4} hidden={hidden} open={open} />
               </section>
               {summary.gross > 0 && (
                 <section className="ml-card">
@@ -856,7 +871,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
           </div>
           {title('共 ' + selected.length + ' 笔', '记一笔', add)}
           {selected.length ? (
-            list(selected)
+            <EntryList entries={selected} limit={limit} hidden={hidden} open={open} />
           ) : (
             <p className="ml-muted">未找到记录，可更换月份或筛选条件。</p>
           )}
@@ -875,7 +890,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
             转账、疑似重复和状态不明的记录需逐笔确认。确认后将更新交易所在月份。
           </p>
           {checking.length ? (
-            list(checking)
+            <EntryList entries={checking} limit={limit} hidden={hidden} open={open} />
           ) : (
             <div className="ml-blank">
               <CircleCheck size={33} />

@@ -182,7 +182,7 @@ export function Toolkit({
             ? '文件与图片请分开发送。'
             : fileSlots === 0
               ? '本轮已添加 3 份文件。移除后可以更换。'
-              : '支持 PDF、Word、Excel、PPT 和文本。限 3 份，每份最多 12 MB。'}
+              : 'PDF、Office 或文本，最多 3 份，每份 12 MB 以内。'}
         {local
           ? '仅本机模式可以预览，不能发送附件。'
           : hasFiles
@@ -204,7 +204,7 @@ export function Toolkit({
         </span>
         <div>
           <b>小票记账</b>
-          <small>选择一张小票，核对后记入月簿</small>
+          <small>拍好小票后选图，核对后再入账</small>
         </div>
         <ChevronRight size={17} />
       </button>
@@ -227,9 +227,7 @@ export function Toolkit({
           邮件
         </button>
       </div>
-      <p className="fine tool-description">
-        也可以直接说「明天下午三点提醒我开会」。草稿需要你核对，系统应用负责最后确认。
-      </p>
+      <p className="fine tool-description">草稿由你核对，在系统应用中确认。</p>
       <div className="tool-more">
         <button disabled={working} className="soft-btn" onClick={enter}>
           <Wallet size={17} />

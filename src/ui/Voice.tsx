@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FileAudio2, Mic, Square, AudioLines, Volume2, CircleStop } from 'lucide-react'
 import { microphone, pcmFromFile } from '../core/attachments'
 import { relayCall, relayMessage, type RelaySession } from '../core/relay'
@@ -323,7 +323,9 @@ export function Voice({
 export function ReadAloud({ text, toast }: { text: string; toast: Toast }) {
   const [playing, setPlaying] = useState(false)
   const speaking = useRef(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // 一次只朗读一条消息，未播放的历史回答无需监听全局事件。
+    if (!playing) return
     const ended = () => {
       speaking.current = false
       setPlaying(false)
@@ -345,7 +347,7 @@ export function ReadAloud({ text, toast }: { text: string; toast: Toast }) {
       window.removeEventListener('pagehide', stop)
       stop()
     }
-  }, [])
+  }, [playing])
   if (typeof window === 'undefined' || (!nativeDevice.available && !('speechSynthesis' in window)))
     return null
   async function play() {

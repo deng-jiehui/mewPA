@@ -8,34 +8,34 @@ function button(target: EventTarget) {
   const element = target.closest<HTMLElement>('button,summary,a[href]')
   if (element && !element.matches(':disabled,[aria-disabled="true"]')) return element
 }
-function pulse(el: HTMLElement, x: number, y: number) {
-  const box = el.getBoundingClientRect()
-  el.style.setProperty('--tap-x', x - box.left + 'px')
-  el.style.setProperty('--tap-y', y - box.top + 'px')
-  el.dataset.press = el.dataset.press === 'a' ? 'b' : 'a'
+function release(el: HTMLElement) {
   clearTimeout(timers.get(el))
+  delete el.dataset.press
+  timers.delete(el)
+}
+
+function pulse(el: HTMLElement) {
+  // 轻点也保留一个足以看见的按压态，不读布局、不计算触点坐标。
+  clearTimeout(timers.get(el))
+  el.dataset.press = 'true'
   timers.set(
     el,
-    window.setTimeout(() => {
-      delete el.dataset.press
-      el.style.removeProperty('--tap-x')
-      el.style.removeProperty('--tap-y')
-      timers.delete(el)
-    }, 440),
+    window.setTimeout(() => release(el), 105),
   )
 }
 export function tapDown(event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0) return
   const el = button(event.target)
-  if (el) pulse(el, event.clientX, event.clientY)
+  if (el) pulse(el)
+}
+export function tapCancel(event: PointerEvent) {
+  const el = button(event.target)
+  if (el) release(el)
 }
 export function tapClick(event: MouseEvent) {
   const el = button(event.target)
   if (!el) return
-  if (event.detail === 0) {
-    const box = el.getBoundingClientRect()
-    pulse(el, box.left + box.width / 2, box.top + box.height / 2)
-  }
+  if (event.detail === 0) pulse(el)
   // 只有真实点击触发系统反馈。拖动滚动、脚本调用均不会震动。
   if (event.isTrusted) tapHaptic()
 }

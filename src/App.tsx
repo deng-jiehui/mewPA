@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, lazy, Suspense } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUp,
   Cat,
@@ -31,36 +31,31 @@ import { type DeviceVault } from './core/vault'
 import { runAgent, commitResult, stateLabel } from './core/agent'
 import { LedgerEngine, isLedgerAction } from './ledger/engine'
 import { nativeLedger } from './ledger/android-bridge'
-const LedgerPage = lazy(() =>
-  import('./ledger/LedgerPage').then((module) => ({ default: module.LedgerPage })),
-)
+import { Transcript, useTranscriptActions } from './ui/Transcript'
 import { Empty, IconButton, Sheet, errorMessage, type Page, when } from './ui/kit'
 import { ResponseView, SourceLink } from './ui/Turns'
-const Memories = lazy(() => import('./ui/Personal').then((module) => ({ default: module.Memories })))
-import type { Keys } from './ui/Settings'
+import { Settings, type Keys } from './ui/Settings'
 import { withoutReferences } from './core/memory'
-const Settings = lazy(() => import('./ui/Settings').then((m) => ({ default: m.Settings })))
 import { PairSheet } from './ui/Pairing'
 import { Welcome } from './ui/Welcome'
-import { tapDown, tapClick } from './ui/touch'
+import { tapDown, tapCancel, tapClick } from './ui/touch'
 import { consumePair, type Invitation } from './core/relay'
 import { useConnection } from './ui/useConnection'
 import type { LedgerState } from './ledger/ledger'
 import type { DeviceAction } from './actions/device'
-const DeviceEditor = lazy(() => import('./ui/DeviceEditor').then((m) => ({ default: m.DeviceEditor })))
-const DraftCard = lazy(() => import('./ui/DeviceEditor').then((m) => ({ default: m.DraftCard })))
-const LedgerCard = lazy(() => import('./ui/LedgerCard').then((m) => ({ default: m.LedgerCard })))
 import './styles.css'
 import './ui/Actions.css'
 import './ui/Controls.css'
 import './ui/Files.css'
 import './ui/MediaMemory.css'
 import { fileCount, filePrompt, type ChatFile } from './core/chatFiles'
-const FileCards = lazy(() => import('./ui/FileCards').then((m) => ({ default: m.FileCards })))
-const FileStart = lazy(() => import('./ui/FileCards').then((m) => ({ default: m.FileStart })))
-const Toolkit = lazy(() => import('./ui/Toolkit').then((m) => ({ default: m.Toolkit })))
-const Photo = lazy(() => import('./ui/Toolkit').then((m) => ({ default: m.Photo })))
-const Voice = lazy(() => import('./ui/Voice').then((m) => ({ default: m.Voice })))
+// 常用操作面板随应用就绪，PDF、Office 和二维码解析仍按需加载。
+import { Toolkit, Photo } from './ui/Toolkit'
+import { Voice } from './ui/Voice'
+import { LedgerPage } from './ledger/LedgerPage'
+import { Memories } from './ui/Personal'
+import { DeviceEditor } from './ui/DeviceEditor'
+import { FileCards, FileStart } from './ui/FileCards'
 
 const ledger = new LedgerEngine()
 const account = 'device'
@@ -295,16 +290,26 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     }
   }, [refresh, toast, setPage])
   const chat = v.chats.find((c) => c.id === currentId)
-  const turns = [
-    ...(chat?.turns || []),
-    ...transient.filter((t) =>
-      t.trace.notes.every((id) => v.settings.memory && v.memories.some((n) => n.id === id)),
-    ),
-  ].sort((a, b) => a.at - b.at)
-  const stored = webTurn && v.chats.flatMap((c) => c.turns).find((t) => t.id === webTurn.id)
-  useEffect(() => {
+  const turns = useMemo(
+    () =>
+      [
+        ...(chat?.turns || []),
+        ...transient.filter((t) =>
+          t.trace.notes.every((id) => v.settings.memory && v.memories.some((n) => n.id === id)),
+        ),
+      ].sort((a, b) => a.at - b.at),
+    [chat?.turns, transient, v.settings.memory, v.memories],
+  )
+  const stored = useMemo(() => {
+    if (page !== 'web' || !webTurn) return
+    for (const c of v.chats) {
+      const match = c.turns.find((t) => t.id === webTurn.id)
+      if (match) return match
+    }
+  }, [page, webTurn, v.chats])
+  useLayoutEffect(() => {
     if (page === 'chat') end.current?.scrollIntoView({ block: 'end' })
-  }, [page, turns.length, pending?.stage])
+  }, [page, currentId, turns.at(-1)?.id, pending?.stage])
   useEffect(() => {
     const node = inputRef.current
     if (node) {
@@ -315,7 +320,8 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   function navigate(to: Page, initialText = '') {
     setPanel(undefined)
     setDraft(initialText)
-    if (page !== to) {
+    // 同一帧内也可能有多次导航，按最后确认的目标判断，避免忽略快速返回。
+    if (selectedTab.current !== to) {
       history.pushState({ page: to }, '', location.pathname + location.search + '#' + to)
       setPage(to)
     }
@@ -517,15 +523,35 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       </button>
     </div>
   )
-  const recent = v.chats
-    .flatMap((c) => c.turns)
-    .filter((t) => t.trace.queries.length > 0)
-    .slice(0, 8)
+  const recent = useMemo(() => {
+    const found: Turn[] = []
+    if (page !== 'web' || webTurn || privateMode || !v.settings.history) return found
+    for (const c of v.chats) {
+      for (const t of c.turns) {
+        if (t.trace.queries.length) found.push(t)
+        if (found.length === 8) return found
+      }
+    }
+    return found
+  }, [page, webTurn, privateMode, v.settings.history, v.chats])
+  const events = useTranscriptActions({
+    reuse: (batch) => {
+      addFiles(batch)
+      inputRef.current?.focus()
+    },
+    retry: (t) =>
+      void send(t.question, t.trace.queries.length ? (mode === 'deep' ? 'deep' : 'web') : mode),
+    zoom: setZoom,
+    edit: setExternal,
+    go,
+    finishCard,
+  })
   const ModeIcon = modes[mode][2]
   const openChat = !!turns.length || pending?.web === false || files.length > 0
   return (
     <div
       onPointerDownCapture={tapDown}
+      onPointerCancelCapture={tapCancel}
       onClickCapture={tapClick}
       data-page={page}
       data-direction={direction}
@@ -576,94 +602,23 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             ) : (
               <>
                 {!!files.length && !turns.length && !pending && (
-                  <Suspense fallback={null}>
-                    <FileStart
-                      count={files.length}
-                      suggest={(text) => {
-                        setInput(text)
-                        inputRef.current?.focus()
-                      }}
-                    />
-                  </Suspense>
+                  <FileStart
+                    count={files.length}
+                    suggest={(text) => {
+                      setInput(text)
+                      inputRef.current?.focus()
+                    }}
+                  />
                 )}
-                {turns.map((t, i) => (
-                  <article className="turn" key={t.id}>
-                    {t.files && (
-                      <Suspense fallback={<small role="status">正在打开文件…</small>}>
-                        <FileCards
-                          files={t.files}
-                          question={t.question}
-                          busy={busy}
-                          reuse={() => {
-                            addFiles(t.files!)
-                            inputRef.current?.focus()
-                          }}
-                        />
-                      </Suspense>
-                    )}
-                    {t.pictures && (
-                      <div className="picture-set sent">
-                        {t.pictures.map((uri, i) => (
-                          <button key={i} onClick={() => setZoom(uri)}>
-                            <img src={uri} alt={'本轮图片 ' + (i + 1)} />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {t.modality === 'voice' && (
-                      <div className="voice-origin">
-                        <Mic size={13} />
-                        语音转写
-                      </div>
-                    )}
-                    <div className="question">{t.question}</div>
-                    <ResponseView
-                      {...common}
-                      turn={t}
-                      go={go}
-                      saved={!!chat?.turns.some((old) => old.id === t.id)}
-                      retry={
-                        i === turns.length - 1 &&
-                        !busy &&
-                        ((!t.localOnly && !t.action) ||
-                          t.trace.method === 'empty' ||
-                          t.trace.method === 'unavailable')
-                          ? () =>
-                              void send(
-                                t.question,
-                                t.trace.queries.length ? (mode === 'deep' ? 'deep' : 'web') : mode,
-                              )
-                          : undefined
-                      }
-                    >
-                      {t.task && (
-                        <Suspense
-                          fallback={
-                            <p className="fine" role="status">
-                              正在打开草稿…
-                            </p>
-                          }
-                        >
-                          {t.task.kind === 'ledger' ? (
-                            <LedgerCard
-                              plan={t.task}
-                              invoke={invoke}
-                              toast={toast}
-                              complete={(text, lastId) => finishCard(t.id, text, lastId)}
-                            />
-                          ) : (
-                            <DraftCard
-                              draft={t.task}
-                              edit={() => {
-                                if (t.task && t.task.kind !== 'ledger') setExternal(t.task)
-                              }}
-                            />
-                          )}
-                        </Suspense>
-                      )}
-                    </ResponseView>
-                  </article>
-                ))}
+                <Transcript
+                  key={currentId}
+                  {...common}
+                  turns={turns}
+                  stored={chat?.turns}
+                  events={events}
+                  busy={busy}
+                  invoke={invoke}
+                />
                 {pending && !pending.web && (
                   <article className="turn">
                     <div className="question">{pending.q}</div>
@@ -687,14 +642,13 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             <div className="composer">
               {!!files.length && (
                 <>
-                  <Suspense fallback={<small role="status">正在打开文件…</small>}>
-                    <FileCards
-                      files={files}
-                      question={input}
-                      busy={busy}
-                      remove={(i) => setFiles((old) => old.filter((_, idx) => idx !== i))}
-                    />
-                  </Suspense>
+                  <FileCards
+                    files={files}
+                    question={input}
+                    busy={busy}
+                    remove={(i) => setFiles((old) => old.filter((_, idx) => idx !== i))}
+                  />
+
                   <div className="file-disclosure">
                     {mode === 'local' ? (
                       <button onClick={() => setMode('auto')}>
@@ -1047,28 +1001,8 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           )}
         </div>
       )}
-      {page === 'memory' && (
-        <Suspense
-          fallback={
-            <div className="page body-pad" role="status">
-              正在打开记忆与偏好…
-            </div>
-          }
-        >
-          <Memories {...common} />
-        </Suspense>
-      )}
-      {page === 'ledger' && (
-        <Suspense
-          fallback={
-            <div className="page body-pad" role="status">
-              正在打开月簿…
-            </div>
-          }
-        >
-          <LedgerPage invoke={invoke} initialText={draft} />
-        </Suspense>
-      )}
+      {page === 'memory' && <Memories {...common} />}
+      {page === 'ledger' && <LedgerPage invoke={invoke} initialText={draft} />}
       <nav aria-label="主要功能">
         <i
           aria-hidden="true"
@@ -1087,79 +1021,65 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           </button>
         ))}
       </nav>
-      <Suspense
-        fallback={
-          <div className="toast" role="status">
-            正在打开…
-          </div>
-        }
-      >
-        {tool === 'menu' && (
-          <Toolkit
-            close={() => setTool(undefined)}
-            camera={() => setTool('photo')}
-            audio={(f) => {
-              setAudioFile(f)
-              setTool('voice')
-            }}
-            edit={(initial) => {
-              setExternal(initial)
-              setTool(undefined)
-            }}
-            add={addPictures}
-            addFiles={addFiles}
-            fileSlots={fileCount - files.length}
-            enter={() => {
-              setTool(undefined)
-              start('entry')
-            }}
-            pair={() => {
-              setTool(undefined)
-              setPairing(true)
-            }}
-            remaining={3 - pictures.length}
-            receipt={receipt}
-            local={mode === 'local'}
-            canSee={!!(relay?.vision || (!relay && v.settings.useModel))}
-            voice={!!relay?.voice}
-            toast={toast}
-          />
-        )}
-        {tool === 'photo' && (
-          <Photo
-            add={(url) => addPictures([url])}
-            close={() => setTool(undefined)}
-            choose={() => setTool('menu')}
-          />
-        )}
-        {tool === 'voice' && (
-          <Voice
-            relay={relay}
-            initial={audioFile}
-            close={() => {
-              setAudioFile(undefined)
-              setTool(undefined)
-            }}
-            insert={(text) => {
-              setVoiceDraft(true)
-              setInput((prev) => (prev + (prev ? ' ' : '') + text).slice(0, 3000))
-              setAudioFile(undefined)
-              setTool(undefined)
-              toast('语音已转为文字，核对后再发送')
-            }}
-          />
-        )}
-      </Suspense>
+
+      {tool === 'menu' && (
+        <Toolkit
+          close={() => setTool(undefined)}
+          camera={() => setTool('photo')}
+          audio={(f) => {
+            setAudioFile(f)
+            setTool('voice')
+          }}
+          edit={(initial) => {
+            setExternal(initial)
+            setTool(undefined)
+          }}
+          add={addPictures}
+          addFiles={addFiles}
+          fileSlots={fileCount - files.length}
+          enter={() => {
+            setTool(undefined)
+            start('entry')
+          }}
+          pair={() => {
+            setTool(undefined)
+            setPairing(true)
+          }}
+          remaining={3 - pictures.length}
+          receipt={receipt}
+          local={mode === 'local'}
+          canSee={!!(relay?.vision || (!relay && v.settings.useModel))}
+          voice={!!relay?.voice}
+          toast={toast}
+        />
+      )}
+      {tool === 'photo' && (
+        <Photo
+          add={(url) => addPictures([url])}
+          close={() => setTool(undefined)}
+          choose={() => setTool('menu')}
+        />
+      )}
+      {tool === 'voice' && (
+        <Voice
+          relay={relay}
+          initial={audioFile}
+          close={() => {
+            setAudioFile(undefined)
+            setTool(undefined)
+          }}
+          insert={(text) => {
+            setVoiceDraft(true)
+            setInput((prev) => (prev + (prev ? ' ' : '') + text).slice(0, 3000))
+            setAudioFile(undefined)
+            setTool(undefined)
+            toast('语音已转为文字，核对后再发送')
+          }}
+        />
+      )}
+
       {external && (
-        <Suspense
-          fallback={
-            <div className="toast" role="status">
-              正在打开草稿…
-            </div>
-          }
-        >
-          <DeviceEditor initial={external} toast={toast} close={() => setExternal(undefined)} />
-        </Suspense>
+        <DeviceEditor initial={external} toast={toast} close={() => setExternal(undefined)} />
       )}
       {zoom && (
         <Sheet title="图片预览" onClose={() => setZoom(undefined)}>
@@ -1186,29 +1106,21 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         />
       )}
       {panel === 'settings' && (
-        <Suspense
-          fallback={
-            <div className="toast" role="status">
-              正在打开设置…
-            </div>
-          }
-        >
-          <Settings
-            {...common}
-            keys={keys}
-            saveKeys={setKeys}
-            relay={relay}
-            openPair={() => setPairing(true)}
-            pairingState={device}
-            disconnect={() => void disconnect()}
-            close={() => {
-              setPanel(undefined)
-              setWebTurn(undefined)
-            }}
-            clearSession={() => newChat()}
-            reset={reset}
-          />
-        </Suspense>
+        <Settings
+          {...common}
+          keys={keys}
+          saveKeys={setKeys}
+          relay={relay}
+          openPair={() => setPairing(true)}
+          pairingState={device}
+          disconnect={() => void disconnect()}
+          close={() => {
+            setPanel(undefined)
+            setWebTurn(undefined)
+          }}
+          clearSession={() => newChat()}
+          reset={reset}
+        />
       )}
       {panel === 'history' && (
         <Sheet
@@ -1270,6 +1182,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                 key={key}
                 disabled={!!files.length && (key === 'web' || key === 'deep')}
                 className="line-link mode-row"
+                aria-pressed={mode === key}
                 onClick={() => {
                   setMode(key)
                   setPanel(undefined)

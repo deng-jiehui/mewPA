@@ -40,5 +40,17 @@ export default defineConfig({
       },
     },
   ],
-  build: { target: ['chrome100', 'safari16'], cssTarget: 'safari16', sourcemap: false },
+  build: {
+    target: ['chrome100', 'safari16'],
+    cssTarget: 'safari16',
+    sourcemap: false,
+    // 界面频繁迭代时，保持 React 运行时的资源地址稳定。
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'react', test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/ }],
+        },
+      },
+    },
+  },
 })

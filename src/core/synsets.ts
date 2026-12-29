@@ -1,8 +1,10 @@
+import { frameBudget, type Checkpoint } from './indexing'
+
 // 词网只扩展检索词，不把替换文本写回用户的话，也不传播多跳同义关系。
 const version = '661c5050a8776fe799a9c8356b5e03ddb0010ded52a78a2cee600f1b49355b9f'
 const header = '-- COW-SYNSETS-1 --\n'
 let table = new Map<string, string[][]>()
-export async function installSynsets(data: Uint8Array<ArrayBuffer>) {
+export async function installSynsets(data: Uint8Array<ArrayBuffer>, checkpoint?: Checkpoint) {
   const fingerprint = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (b) =>
     b.toString(16).padStart(2, '0'),
   ).join('')
@@ -11,6 +13,7 @@ export async function installSynsets(data: Uint8Array<ArrayBuffer>) {
   const offset = raw.indexOf(header)
   if (offset < 0) throw Error('词网格式不受支持')
   const map = new Map<string, string[][]>()
+  let count = 0
   for (const line of raw
     .slice(offset + header.length)
     .trimEnd()
@@ -21,6 +24,10 @@ export async function installSynsets(data: Uint8Array<ArrayBuffer>) {
       rows.push(words)
       map.set(w, rows)
     }
+    if (++count % 128 === 0) {
+      const pause = checkpoint?.()
+      if (pause) await pause
+    }
   }
   table = map
 }
@@ -28,7 +35,7 @@ export const hasSynsets = () => table.size > 0
 export async function loadSynsets() {
   const r = await fetch('./synsets.txt', { credentials: 'omit', redirect: 'error' })
   if (!r.ok) throw Error('本机词网不可用')
-  await installSynsets(new Uint8Array(await r.arrayBuffer()))
+  await installSynsets(new Uint8Array(await r.arrayBuffer()), frameBudget())
 }
 const common =
   /^(?:什么|为什么|东西|一些|哪些|这个|那个|这里|那里|现在|时候|今天|可以|怎么|有没有|之前|以前|自己|本次|相关|内容|分别|根据|回答|需要|刚才|说明|开始|最后|我们|问题|应该|要求|资料|地方|名字|情况|只要|给出|哪里|位置|知道|多少|时候|信息|告诉|一个|哪个|几个|以及|提供|不必|不要|发现|使用|没有|一次|名称|展示|做法|怎样|沿用|继续|处理|整理|进度|完整|记得|上次|如下|时间|前面|还是|用户|颜色|是否|之前|帮忙|最近|其他|后面|哪儿|以上|这次|such|and|the|are|for|what|who|where|from|our|your|were|this|that|was|last|need|with|them|said|previous|much)$/i

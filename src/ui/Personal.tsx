@@ -18,6 +18,7 @@ import {
   Undo2,
   Check,
   ChevronRight,
+  ChevronDown,
   Pause,
   Play,
   Pin,
@@ -100,6 +101,56 @@ export function libraryItems(
   }
   const pinned = (m: LibraryItem) => Number(m.item === 'note' && m.pinned)
   return result.sort((a, b) => pinned(b) - pinned(a) || b.created - a.created)
+}
+
+const frequent: Filter[] = ['all', 'preference', 'media']
+const extra = (Object.keys(labels) as Filter[]).filter((key) => !frequent.includes(key))
+function LibraryFilters({ value, select }: { value: Filter; select: (key: Filter) => void }) {
+  const [more, setMore] = useState(false)
+  const other = extra.includes(value)
+  return (
+    <>
+      <div className="chips library-chips" role="group" aria-label="筛选记忆与偏好">
+        {frequent.map((key) => (
+          <button
+            key={key}
+            className={value === key ? 'selected' : ''}
+            aria-pressed={value === key}
+            onClick={() => select(key)}
+          >
+            {labels[key]}
+          </button>
+        ))}
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={more}
+          className={other ? 'selected' : ''}
+          onClick={() => setMore(true)}
+        >
+          {other ? labels[value] : '更多'} <ChevronDown size={14} />
+        </button>
+      </div>
+      {more && (
+        <Sheet title="更多筛选" onClose={() => setMore(false)}>
+          {extra.map((key) => (
+            <button
+              key={key}
+              className="line-link"
+              aria-pressed={value === key}
+              onClick={() => {
+                select(key)
+                setMore(false)
+              }}
+            >
+              {labels[key]}
+              {value === key && <Check size={18} />}
+            </button>
+          ))}
+        </Sheet>
+      )}
+    </>
+  )
 }
 
 export function Memories({ v, change, toast }: Screen) {
@@ -241,18 +292,7 @@ export function Memories({ v, change, toast }: Screen) {
           onChange={(e) => setKeyword(e.target.value)}
         />
       </label>
-      <div className="chips library-chips" role="group" aria-label="筛选记忆与偏好">
-        {(Object.keys(labels) as Filter[]).map((key) => (
-          <button
-            key={key}
-            className={filter === key ? 'selected' : ''}
-            aria-pressed={filter === key}
-            onClick={() => setFilter(key)}
-          >
-            {labels[key]}
-          </button>
-        ))}
-      </div>
+      <LibraryFilters value={filter} select={setFilter} />
       {items.length ? (
         <div className="panel library-rows">
           {items.map((item) => {
