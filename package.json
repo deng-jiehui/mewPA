@@ -17,6 +17,7 @@
     "voice:prepare": "npm ci --prefix server/voice --ignore-scripts --no-fund && node --import tsx server/voice/prepare.ts",
     "trial:prepare": "npm ci --prefix server/tunnel --ignore-scripts --no-fund",
     "trial": "node --import tsx server/start.ts",
+    "eval:retrieval": "node --import tsx scripts/check-retrieval.ts",
     "check": "npm test && npm run build"
   },
   "dependencies": {
