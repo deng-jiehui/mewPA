@@ -104,7 +104,13 @@ export function fitMessages(
     left -= chars + 20
   }
   const earlier = all.slice(0, all.length - stats.recent)
-  const summary = summarize(earlier, question, Math.min(7300, left - 50), stats)
+  const summary = summarize(
+    earlier,
+    question,
+    Math.min(7300, left - 50),
+    stats,
+    tail.map((m) => m.content).join('\n'),
+  )
   if (!summary && !tail.length) return { messages: base, stats: none }
   const history: Message[] = summary ? [{ role: 'user', content: summary }, ...tail] : tail
   const messages = [system, ...history, ...current]

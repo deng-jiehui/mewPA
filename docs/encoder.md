@@ -15,3 +15,9 @@ npx tsx scripts/build-encoder.ts /path/to/model-files
 ```
 
 脚本校验两个原文件的 SHA-256 后只读取词表和单个张量。生成文件 SHA-256 为 `a686164bd5a3259791c5bbf30c4748bf8a787f103d3842067a08140e2b79182b`。更换权重或词表时必须复核来源许可并同步调整应用中的摘要。
+
+## 本机词义扩展
+
+1.6 还使用[中文开放词网](https://bond-lab.github.io/cow/)的移动子集，共 13,849 组词，375,375 字节。按原始义项分组，保留 2 至 8 个汉字的词，移除单词组与过大的组。多义词贡献会降低。只用同义项匹配候选，不改写原始问答，也不会把扩展词送给搜索引擎。
+
+资源为 [public/synsets.txt](../public/synsets.txt)，包含 Francis Bond 和 Shan Wang 的原始版权、完整使用许可和修改说明。来源固定为 [Open Multilingual Wordnet 的 cow 目录](https://github.com/omwn/omw-data/tree/406bf83b3c507a3d1f26e88252d5d66893fd36bf/wns/cow)。将其中的 `wn-data-cmn.tab` 和 `LICENSE`（保持原字节）放到项目外同一目录，通过 `node --import tsx scripts/build-synsets.ts /path/to/cow` 重建。构建脚本核对输入摘要，应用核对生成文件的 SHA-256。词网或向量任意一个没有加载完成时，其余路径仍可独立运行。

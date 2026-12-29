@@ -1,3 +1,4 @@
+import { coverageGap } from './coverage'
 import { availableEncoder, similar, type LocalEncoder } from './semantic'
 import { terms, bm25, fuse } from './ranking'
 import { contentWord, expansions, expansionMatch } from './synsets'
@@ -260,7 +261,13 @@ export function strategy(q: string) {
     tailCap: replay ? 6800 : continuation ? 2300 : 1380,
   }
 }
-export function summarize(source: Piece[], question: string, budget: number, stat: ContextUse) {
+export function summarize(
+  source: Piece[],
+  question: string,
+  budget: number,
+  stat: ContextUse,
+  recent = '',
+) {
   if (!source.length || budget < 100) return
   const style = strategy(question)
   const ranked = rank(question, source)
@@ -283,8 +290,9 @@ export function summarize(source: Piece[], question: string, budget: number, sta
   const priority = ranked
     .filter((h) => h.priority >= 4)
     .sort((a, b) => b.priority - a.priority || byScore(a, b))
-  function take(hit: Hit | undefined, force = false) {
-    if (!hit || content.has(hit.index) || selected.length >= style.limit || left < 28) return false
+  function take(hit: Hit | undefined, force = false, extra = false) {
+    if (!hit || content.has(hit.index) || selected.length >= style.limit + Number(extra) || left < 28)
+      return false
     const t = hit.item
     const key = t.q + '\n' + t.a
     if (pairs.has(key)) return false
@@ -296,7 +304,7 @@ export function summarize(source: Piece[], question: string, budget: number, sta
       if (selected.length >= 3 && hit.score < strongest * 0.45 && hit.alias < 0.52 && !hit.lex)
         return false
     }
-    const cap = Math.min(style.replay ? 830 : quality ? 460 : 205, left - 22)
+    const cap = Math.min(extra ? 220 : style.replay ? 830 : quality ? 460 : 205, left - 22)
     if (cap < 8) return false
     const q = condense(
       t.q,
@@ -317,7 +325,7 @@ export function summarize(source: Piece[], question: string, budget: number, sta
     selected.push(hit)
     content.set(hit.index, row)
     stat.summarized++
-    if (quality) stat.recalled++
+    if (quality || extra) stat.recalled++
     if (t.archived) stat.archived++
     if (t.retained) stat.retained = (stat.retained ?? 0) + 1
     return true
@@ -363,6 +371,14 @@ export function summarize(source: Piece[], question: string, budget: number, sta
     }
     if (at < 0 || best < Math.min(1.95, Math.max(0.72, strongest * 0.31))) break
     take(pool.splice(at, 1)[0])
+  }
+  if (left > 65) {
+    const gap = coverageGap(
+      ranked.map((r) => r.item),
+      query,
+      recent + '\n' + [...content.values()].join('\n'),
+    )
+    if (gap !== undefined) take(ranked[gap], true, true)
   }
   if (!content.size) return
   return (

@@ -183,3 +183,19 @@ test('长会话分开记录扫描字符和实际组装字符，模板干扰不�
   assert.ok(r.stats.sentChars! < 1000)
   assert.ok(!JSON.stringify(r.stats).includes('风车'))
 })
+
+test('改写导致分词边界改变时，罕见汉字共同命中补足漏选证据，重复或多义不盲补', async () => {
+  const { coverageGap } = await import('../src/core/coverage')
+  const noise = Array.from({ length: 64 }, (_, i) => ({
+    q: '调整第' + i + '页活动海报进入说明。',
+    a: '改好标题和行距了。',
+  }))
+  const rows = [...noise, { q: '我带来的雕花茶具搁在灰色木格里。', a: '清楚。' }]
+  assert.equal(coverageGap(rows, '雕刻的茶杯该去哪取', '活动海报'), 64)
+  assert.equal(coverageGap(rows, '雕刻的茶杯该去哪取', '雕花茶具'), undefined)
+  assert.equal(coverageGap(rows, '今天的茶话会', ''), undefined)
+  assert.equal(
+    coverageGap([...rows, { q: '雕像外面有个茶摊。', a: '嗯。' }], '雕刻的茶杯该去哪取', ''),
+    undefined,
+  )
+})

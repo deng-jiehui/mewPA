@@ -6,7 +6,7 @@
 
 ## 会话上下文
 
-`src/core/context.ts` 处理接收方隔离、来源检查和早期归档。`src/core/contextPlan.ts` 计算可用空间并把近期轮次、摘要与相关片段放入本轮请求。详见[实现、隐私边界和小规模对照](context.md)。
+`src/core/context.ts` 处理接收方隔离及来源检查。`src/core/archive.ts` 将符合条件的旧摘录按连接分开压缩。`src/core/evidenceMemory.ts` 负责多路匹配、关联查找和去重。`src/core/contextPlan.ts` 计算可用空间并把近期轮次、摘要与相关片段放入本轮请求。详见[会话隐私边界](context.md)及[1.6 的检索方法与实测](harness-1.6.md)。
 
 ## 记忆
 
