@@ -1,10 +1,21 @@
-const FILES=["MODEL-NOTICE.txt","THIRD-PARTY.txt","assets/contextPlan-Cj5JbLkd.js","assets/dist-BJJ2bh8x.js","assets/index-DdoJOY7z.css","assets/index-FY-fS9VU.js","assets/jsQR-DwXaMNpD.js","assets/officeText-GBaQWCu_.js","assets/pdf-pPdmvgLj.js","assets/pdf.worker.min-B5Yc7dP4.mjs","assets/pdf.worker.min-KjUCs6t_.js","assets/pdfText-CqT5oyh8.js","assets/phoneWire-D46okCce.js","assets/react-D4j8zQAA.js","assets/remember-Dh20qnNM.js","assets/rolldown-runtime-Dl_DZoUm.js","assets/workbook-CHydROGt.js","icons/friend.svg","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/mark.svg","index.html","manifest.webmanifest","pdf-cmaps.bin","synsets.txt","words.bin"], VERSION="1ecb6219fe87b655a9";
+const FILES=["MODEL-NOTICE.txt","THIRD-PARTY.txt","assets/contextPlan-Co9g9gT-.js","assets/dist-BJJ2bh8x.js","assets/index-BJaQO85b.js","assets/index-CwKzjqm5.css","assets/jsQR-DwXaMNpD.js","assets/officeText-BRP3MEcn.js","assets/pdf-pPdmvgLj.js","assets/pdf.worker.min-B5Yc7dP4.mjs","assets/pdf.worker.min-KjUCs6t_.js","assets/pdfText-D2bZl8QS.js","assets/phoneWire-BPoF3oyY.js","assets/react-D4j8zQAA.js","assets/remember-W1bx7riR.js","assets/rolldown-runtime-Dl_DZoUm.js","assets/workbook-M3Y6CJs-.js","icons/friend.svg","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/mark.svg","index.html","manifest.webmanifest","pdf-cmaps.bin","synsets.txt","words.bin","release.txt"], VERSION="b88b6c2273bce5f7c4", RELEASE="1.8.0-preview.1", INTEGRITY={"MODEL-NOTICE.txt":"sha256-W7U655VHI03KQG+4cB6lD1ga+U3jwVdPzljrcBczhuw=","THIRD-PARTY.txt":"sha256-grD3t3sv2iLupxa8n0mo7iP++Ye5byeRZTMVbei+YOg=","assets/contextPlan-Co9g9gT-.js":"sha256-IkmtF7bKyeLSBS2gRF7gKOc1iK4vJKlIVDF51gZTGXo=","assets/dist-BJJ2bh8x.js":"sha256-a/Uur9z+L18eo1wkfGGRRKuG1ETgWhI9U9CxsUEyhZ4=","assets/index-BJaQO85b.js":"sha256-Xl/Qs0kZ2YqPy1+4iJ5lCKgdpqaess7KDuhdRT1M5Aw=","assets/index-CwKzjqm5.css":"sha256-/Lw0hJJkQ2es/0BIZc4ATd2K7WSibDRpP3HndCF7E/U=","assets/jsQR-DwXaMNpD.js":"sha256-ZhrHy9vrFC8g8tzDdce6/dDHojQgxZw9X7aq7SQGdnw=","assets/officeText-BRP3MEcn.js":"sha256-THHJ+hJVHeKvh2W5oqrQcpo12jKLeet2hZowj2Re6so=","assets/pdf-pPdmvgLj.js":"sha256-eA4+oOQcnYfepz02n1cXR4auxVCsDjqdlr2vTlsOJr0=","assets/pdf.worker.min-B5Yc7dP4.mjs":"sha256-tMg1Pe0NiNLiAJV0op604MP/fpQuzfUe9fcVZqlmfzE=","assets/pdf.worker.min-KjUCs6t_.js":"sha256-iE3Tjko6vAwBxu/SSV/Rd/bPOmhlA+aa6JwkguZDDrE=","assets/pdfText-D2bZl8QS.js":"sha256-nkasixETfzNH5KIKvMgLM071m9CoQtMIAvO/8t4jVEA=","assets/phoneWire-BPoF3oyY.js":"sha256-A1E7+P2nFfGnYtMgnfg6B8J9YIsK4Ax5XpLjED7cDCg=","assets/react-D4j8zQAA.js":"sha256-sEgNF17GHRhlDi56vvS+L39I6R4jwSlgEl4f9INlJfU=","assets/remember-W1bx7riR.js":"sha256-4hhLq5CsAmWL6mpspmbMCLKi+FFISZLJVDlpNvfJIfM=","assets/rolldown-runtime-Dl_DZoUm.js":"sha256-ehwDRrEUI8ONy8gJydWOj+Tslym1SFpoukO4O8v/Cok=","assets/workbook-M3Y6CJs-.js":"sha256-GDk78K/azUQTuzBEd769VWW6FYm2PBp7l1dhhJ5NI3s=","icons/friend.svg":"sha256-BTcEHw5RcQs2FZ9E0zMyGm2jE7C/lzXDLkHdQ2LcqME=","icons/icon-180.png":"sha256-vl02J9rPiABOFkpya1+5F2zrhflUNEgvXQKx7/SgB7w=","icons/icon-192.png":"sha256-xgWmgwy4wkfgLBBKRPQRhg+oF0JkBijJZe1M8FMI7w4=","icons/icon-512.png":"sha256-yse6PiFdbN0AFtLVuYQvOhVsxVfFZfCR3XOmSqoWFN8=","icons/mark.svg":"sha256-zN8qP0ZpYrYgHOQDKS5TXl95Qz+Qk3D5VpCfBd/C0BU=","index.html":"sha256-CPibZb7LprALDtY0UiN0Y7dz+hrUo0exkEJN0ZbG55A=","manifest.webmanifest":"sha256-Af0XuZbBfkaqJaepKOC/WTYSr+FTH+eMPRlWt4kyUyE=","pdf-cmaps.bin":"sha256-Tehzd7+Bux20nqYJ06eQsybunVPxXGj2KctynkmS5UQ=","synsets.txt":"sha256-ZhxQUKh3b+eZqcg1a14D3bABDe1Sp4os7mAPG0k1W58=","words.bin":"sha256-poYWS9WjJZeRxbvzDEdIv4p4fxA9OEIGeggUDit5GCs=","release.txt":"sha256-8NuYJBN7kVOBX5DHCmNlimOPTRvVSbZ22jdGMZ3N/6E="};
 // 只缓存清单内的应用静态文件，不缓存对话、模型或账本请求。
 const root = self.registration.scope
 const prefix = 'mewpa:' + root + ':'
 const key = prefix + VERSION
 const assets = FILES.map((p) => new URL(p, root).href)
 const previousModules = 'mewpa-modules:' + root
+function reportVersion(client) {
+  if (client?.url?.startsWith(root) && typeof client.postMessage === 'function')
+    client.postMessage({
+      type: 'mew-version',
+      build: VERSION,
+      version: typeof RELEASE === 'string' ? RELEASE : '',
+    })
+}
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'mew-version') reportVersion(event.source)
+})
 function modulePath(url) {
   return (
     url.startsWith(root) &&
@@ -27,7 +38,17 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(key)
-      .then((cache) => cache.addAll(assets.map((url) => new Request(url, { cache: 'reload' }))))
+      .then((cache) =>
+        cache.addAll(
+          assets.map(
+            (url) =>
+              new Request(url, {
+                cache: 'reload',
+                integrity: typeof INTEGRITY === 'undefined' ? '' : INTEGRITY[url.slice(root.length)],
+              }),
+          ),
+        ),
+      )
       .then(() => self.skipWaiting()),
   )
 })
@@ -49,6 +70,7 @@ self.addEventListener('activate', (event) => {
       }
       await Promise.all(old.map((k) => caches.delete(k)))
       await self.clients.claim()
+      for (const page of await self.clients.matchAll({ type: 'window' })) reportVersion(page)
       if (!old.length) return
       // 旧版首页不能识别配对链接。仅更新该页面，避免刷新其他标签中的草稿。
       const tabs = await self.clients.matchAll({ type: 'window' })
