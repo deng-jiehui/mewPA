@@ -117,7 +117,7 @@ public final class MainActivity extends Activity {
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.8.2");
+        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.8.3");
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
         WebView.setWebContentsDebuggingEnabled(false);
         browser.setWebViewClient(new WebViewClient() {

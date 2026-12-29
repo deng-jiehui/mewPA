@@ -11,7 +11,7 @@ import { askFiles, askModel } from './model'
 import { NetworkError } from './http'
 import { StatementError, wantsTransfers } from '../ledger/statement'
 import { FileDeliveryError } from './fileWire'
-import { checkFiles, fileInput, filePrompt, type ChatFile } from './chatFiles'
+import { checkFiles, excerptRequested, fileInput, filePrompt, type ChatFile } from './chatFiles'
 import { deviceAction } from '../actions/device'
 import { ledgerIntent, ledgerMutation, planLedger } from '../actions/ledger'
 import {
@@ -20,11 +20,29 @@ import {
   ledgerDesignQuestion,
   ledgerQuestion,
 } from '../actions/ledgerQuery'
-import { ledgerFollowUp, queryLedger, type LedgerSession, type LedgerTopic } from './ledgerChat'
+import {
+  followQuestion,
+  rememberAttachment,
+  selectAttachment,
+  type AttachmentContext,
+  type AttachmentSource,
+} from './attachmentContext'
+import {
+  explicitLedger,
+  queryStatement,
+  ledgerFollowUp,
+  queryLedger,
+  type LedgerSession,
+  type LedgerTopic,
+} from './ledgerChat'
 import { bm25 } from './ranking'
 import { readRelayReport, relayCall, relayMessage } from './relay'
 
 export interface Session extends LedgerSession {
+  attachment?: AttachmentContext
+  library?: AttachmentContext[]
+  onAttachment?: (context: AttachmentContext) => void
+  audioFile?: boolean
   files?: ChatFile[]
   pictures?: string[]
   receipt?: boolean
@@ -36,11 +54,11 @@ export interface Session extends LedgerSession {
   liveChat?: Chat
   voiceInput?: boolean
   searchKey?: string
-  step?: (s: string) => void
   onContext?: (audience: string) => void
 }
 export interface Result {
   turn: Turn
+  attachment?: AttachmentContext
   write?: string
   volatile: boolean
   cancelled?: boolean
@@ -170,6 +188,21 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
   }
   const trace = turn.trace
   if (session.relay) trace.paired = true
+  let prepared: AttachmentContext | undefined
+  let recipient: string | undefined
+  function prepare(source: AttachmentSource, previous?: AttachmentContext) {
+    if (!session.chat || !trace.audience || !recipient) return
+    prepared = {
+      id: previous?.id ?? turn.id,
+      chat: session.chat,
+      audience: trace.audience,
+      recipient,
+      source,
+      originals: previous?.originals ?? session.files,
+      history: previous?.history ?? [],
+    }
+    session.onAttachment?.(prepared)
+  }
   function finish(
     text: string,
     opts: { action?: Turn['action']; private?: boolean; write?: string } = {},
@@ -178,15 +211,32 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     turn.answer = text
     turn.action = opts.action
     turn.localOnly = !!opts.private
-    return { turn, write: opts.write, volatile: !!opts.private || temp || !setup.history }
+    const attachment =
+      prepared && trace.method === 'model' ? rememberAttachment(prepared, question, text) : undefined
+    return { turn, write: opts.write, volatile: !!opts.private || temp || !setup.history, attachment }
   }
-  async function financialAnswer(statement?: ChatFile): Promise<Result> {
+  async function financialAnswer(statement?: ChatFile, previous?: AttachmentContext): Promise<Result> {
     trace.financial = true
     try {
-      const result = await queryLedger(setup, question, session, date, statement)
+      if (statement || previous) {
+        const result = await queryStatement(
+          setup,
+          question,
+          session,
+          date,
+          recipient!,
+          statement,
+          previous,
+          prepare,
+        )
+        if (result.cancelled) return { ...finish('', { private: true }), cancelled: true }
+        trace.method = 'model'
+        turn.fileScope = result.full ? 'full' : 'summary'
+        return finish(result.answer, { private: true })
+      }
+      const result = await queryLedger(setup, question, session, date)
       if (result.cancelled) return { ...finish('', { private: true }), cancelled: true }
       trace.method = 'model'
-      if ('fileScope' in result && result.fileScope) turn.fileScope = result.fileScope
       return { ...finish(result.answer, { private: true }), ledgerTopic: result.topic }
     } catch (error) {
       if (session.signal?.aborted) throw error
@@ -204,8 +254,12 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
   }
   // 老版本传入的离线标志及未知模式都不能意外开启外发。
   if (!['auto', 'web', 'deep'].includes(mode)) return finish('未发送', { private: true })
-  if (session.files?.length) {
-    if (session.pictures?.length || session.receipt) throw Error('文件与图片请分开发送。')
+  const uploaded = !!(session.files?.length || session.pictures?.length || session.audioFile)
+  const prior = !uploaded ? selectAttachment(question, session.attachment, session.library) : undefined
+  async function attachmentAnswer(previous?: AttachmentContext): Promise<Result> {
+    const offline = avoidsWeb(question.replace(/只(?:看|用|根据)我/g, ''))
+    if (session.files?.length && (session.pictures?.length || session.receipt))
+      throw Error('文件与图片请分开发送。')
     if (
       /(?:不(?:要|可|准|能|用|希望)?|请勿|别|禁止|严禁)(?:将|把)?(?:这份|此)?(?:附件|文件|资料|内容)?(?:发给模型|联[网網]|上网|上传|外发|对外发送|发送给)|(?:只(?:能)?|仅(?:限)?)(?:在)?(?:本地|本机|手机上)|offline only|do not (?:upload|send)/iu.test(
         question,
@@ -215,54 +269,100 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     if (!setup.useModel) return finish('请先连接模型', { private: true, action: 'settings' })
     if (blocked(question)) return finish('敏感内容，未发送', { private: true })
     session.signal?.throwIfAborted()
-    if (session.files.some((f) => f.statement)) {
-      checkFiles(session.files)
-      if (session.files.length !== 1) return finish('请单独选择一份账单', { private: true })
-      if (declinesLedgerAccess(question) || avoidsWeb(question))
-        return finish('未发送', { private: true })
-      if (!session.confirmLedger) return finish('请先核对账单', { private: true })
-      turn.modality = 'file'
+    if (
+      previous &&
+      (declinesLedgerAccess(question) ||
+        offline ||
+        (/(?:不再|不要|别|停止|无需|不用).{0,8}(?:使用|引用|带上|附带|看|发|传|分析).{0,5}(?:文件|附件|账单|原图|照片|图片|原文|全文|表格)/.test(
+          question,
+        ) &&
+          !/仅汇总|只发汇总/.test(question)))
+    )
+      return finish('附件未发送', { private: true })
+    const source = previous?.source
+    recipient = await audienceFor(setup, session.relay, session.modelKey ?? '')
+    const chatAudience = await audienceFor(setup, session.relay)
+    session.signal?.throwIfAborted()
+    if (
+      previous &&
+      (!session.chat || previous.chat !== session.chat || previous.recipient !== recipient)
+    )
+      return finish('对话或模型已更换，请重新选择附件', { private: true })
+    trace.audience = chatAudience
+    if (session.files?.some((f) => f.statement) || source?.kind === 'statement') {
+      if (session.files?.length) {
+        checkFiles(session.files)
+        if (session.files.length !== 1) return finish('请单独选择一份账单', { private: true })
+        turn.modality = 'file'
+        turn.files = session.files
+      }
+      if (declinesLedgerAccess(question) || offline) return finish('未发送', { private: true })
+      return financialAnswer(session.files?.[0], previous)
+    }
+    if (
+      session.files?.length ||
+      source?.kind === 'files' ||
+      source?.kind === 'audio' ||
+      session.audioFile
+    ) {
+      const audio = session.audioFile || source?.kind === 'audio'
+      const data =
+        source?.kind === 'files'
+          ? source.files
+          : audio
+            ? [
+                {
+                  name: '音频转写',
+                  content: source?.kind === 'audio' ? source.transcript : question,
+                  partial: false,
+                },
+              ]
+            : fileInput(session.files!, question)
+      const partial = data.some((f) => f.partial)
+      if (previous && !partial && excerptRequested([], question))
+        return finish('请从文件卡重新选择节选范围', { private: true })
+      session.step?.(audio ? '正在分析转写' : partial ? '正在分析文件节选' : '正在分析文件')
+      session.onContext?.(chatAudience)
+      prepare(
+        source ?? (audio ? { kind: 'audio', transcript: question } : { kind: 'files', files: data }),
+        previous,
+      )
+      const prompt = previous
+        ? followQuestion(previous, question)
+        : audio
+          ? '请根据这段音频转写回答其中的问题，或概括内容。'
+          : question
+      let answer: string
+      try {
+        answer = await askFiles(setup, session, prompt, data, previous ? undefined : sameChat, trace)
+      } catch (error) {
+        if (session.signal?.aborted) throw error
+        if (error instanceof FileDeliveryError) throw error
+        throw Error(session.relay ? relayMessage(error) : '文件分析失败')
+      }
+      if (!previous) turn.modality = audio ? 'voice' : 'file'
+      if (!audio) turn.fileScope = partial ? 'excerpt' : 'full'
       turn.files = session.files
-      return financialAnswer(session.files[0])
+      trace.method = 'model'
+      return finish(answer, { private: true })
     }
-    const data = fileInput(session.files, question)
-    session.step?.(data.some((f) => f.partial) ? '正在分析文件节选' : '正在分析文件')
-    let answer: string
-    try {
-      trace.audience = await audienceFor(setup, session.relay)
-      session.onContext?.(trace.audience)
-      answer = await askFiles(setup, session, question, data, sameChat, trace)
-    } catch (error) {
-      if (session.signal?.aborted) throw error
-      if (error instanceof FileDeliveryError) throw error
-      throw Error(session.relay ? relayMessage(error) : '文件分析失败')
-    }
-    turn.modality = 'file'
-    turn.fileScope = data.some((f) => f.partial) ? 'excerpt' : 'full'
-    turn.files = session.files
-    trace.method = 'model'
-    return finish(answer, { private: true })
-  }
-  if (session.pictures?.length) {
-    if (!setup.useModel || avoidsWeb(question))
-      return finish('请连接识图模型', {
-        private: true,
-        action: 'settings',
-      })
-    if (blocked(question)) return finish('敏感内容，未发送', { private: true })
+    if (offline) return finish('图片未发送', { private: true })
+    const pictures = source?.kind === 'pictures' ? source.pictures : session.pictures!.slice()
     session.step?.(session.receipt ? '正在识别小票' : '正在查看图片')
     const receipt = !!session.receipt
     let text: string
     try {
       let prompt = question
       if (!receipt) {
-        trace.audience = await audienceFor(setup, session.relay)
-        session.onContext?.(trace.audience)
-        turn.modality = 'image'
+        session.onContext?.(chatAudience)
+        if (!previous) turn.modality = 'image'
         const { visionQuestion } = await import('./contextPlan')
-        prompt = visionQuestion(question, sameChat, trace.audience, session.relay, trace)
+        prompt = previous
+          ? followQuestion(previous, question)
+          : visionQuestion(question, sameChat, chatAudience, session.relay, trace)
+        prepare({ kind: 'pictures', pictures }, previous)
       }
-      text = await askPictures(setup, session, { images: session.pictures, text: prompt, receipt })
+      text = await askPictures(setup, session, { images: pictures, text: prompt, receipt })
     } catch (e) {
       if (session.signal?.aborted) throw e
       throw Error(session.relay && !session.relay.vision ? '模型不支持识图' : '识图失败')
@@ -285,6 +385,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     }
     return finish(text, { private: true })
   }
+  if (uploaded) return attachmentAnswer()
   const device = /^(?:请|帮我)?(?:记住|记下这个偏好|不要记|忘记)/.test(question)
     ? undefined
     : deviceAction(question, date)
@@ -318,6 +419,21 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       })
     }
   }
+  // 已发附件是当前对话的默认资料。只有明确的其他入口才绕开，省略主语的追问不做关键词匹配。
+  if (
+    prior &&
+    mode === 'auto' &&
+    !mutation &&
+    !explicitLedger(question) &&
+    !weatherIntent(question) &&
+    !/^(?:请|我们|先)?(?:换个话题|另一个问题|换个问题|聊点别的|新话题|先不聊这个|讲个笑话|写一首关于.{1,10}的诗)/.test(
+      question,
+    ) &&
+    !/导入账单|导出账单|清空账单|^(?:请|帮我)?(?:记住|忘记|忘掉|清除记忆|删除记忆|别再记住)|我保存的|记忆里|(?:上网|联网)(?:查|搜)|搜索网页|网页搜索|search the web/i.test(
+      question,
+    )
+  )
+    return attachmentAnswer(prior)
   // 聊天里的财务问题不能掉入网页检索、普通聊天或带记忆的查询。
   if (finance) {
     if (mutation || /导入账单|导出账单|清空账单/.test(question))
@@ -592,6 +708,7 @@ export function commitResult(state: Vault, chatId: string, result: Result) {
     result.cancelled ||
     turn.interrupted ||
     result.ledgerTopic ||
+    result.attachment ||
     turn.task ||
     turn.pictures ||
     turn.files ||

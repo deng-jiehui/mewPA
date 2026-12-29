@@ -2,6 +2,7 @@ import { splitCSV } from '../ledger/bills'
 import { parseStatement, type Statement } from '../ledger/statement'
 import { bm25 } from './ranking'
 import { fileChars } from './fileWire'
+import { localBytes } from './localFile'
 
 export const fileCount = 3
 export const fileLimitBytes = 12 * 1024 * 1024
@@ -95,9 +96,8 @@ export async function readChatFile(file: File, signal?: AbortSignal): Promise<Ch
     if (/^(doc|xls|ppt)$/.test(format)) throw Error('请先把旧版 Office 文件另存为 DOCX、XLSX 或 PPTX。')
     throw Error('请选择 PDF、DOCX、XLSX、PPTX 或文本文件。照片和语音请用对应入口。')
   }
-  const data = new Uint8Array(await file.arrayBuffer())
+  const data = new Uint8Array(await localBytes(file, signal))
   signal?.throwIfAborted()
-  if (data.length !== file.size) throw Error('文件未读取完整，请重新选择。')
   let result: ExtractedText
   if (format === 'pdf') {
     if (!new TextDecoder().decode(data.subarray(0, 1024)).includes('%PDF-'))

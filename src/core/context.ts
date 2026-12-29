@@ -34,11 +34,16 @@ export function summaryKind(text: string) {
 }
 
 // 仅保留接收方标识。换电脑、换授权、换直连端点不能把旧会话悄悄转交给另一方。
-export async function audienceFor(settings: Settings, relay?: RelaySession) {
+export async function audienceFor(settings: Settings, relay?: RelaySession, attachmentKey?: string) {
   const value = relay
     ? ['paired', relay.since, relay.token]
     : ['direct', settings.endpoint.replace(/\/(?:chat\/completions)?$/, ''), settings.model]
-  const hash = await crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify(value)))
+  // 附件的授权还须绑定同一模型和账号。密钥本身不随对话保存。
+  const recipient =
+    attachmentKey === undefined
+      ? value
+      : [...value, settings.model, relay ? relay.endpoint : attachmentKey.trim()]
+  const hash = await crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify(recipient)))
   return Array.from(new Uint8Array(hash).slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 function restricted(text: string) {

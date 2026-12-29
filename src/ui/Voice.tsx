@@ -31,7 +31,7 @@ export function Voice({
 }: {
   relay?: RelaySession
   close: () => void
-  insert: (text: string) => void
+  insert: (text: string, file?: boolean) => void
   initial?: File
 }) {
   const [phase, setPhase] = useState<'idle' | 'starting' | 'recording' | 'processing' | 'dictating'>(
@@ -161,7 +161,7 @@ export function Voice({
         text?: unknown
       }
       if (typeof result.text !== 'string' || !result.text.trim()) throw Error('没有识别到清晰的语音。')
-      if (!request.signal.aborted) insert(result.text)
+      if (!request.signal.aborted) insert(result.text, bytes instanceof File)
     } catch (e) {
       if (!request.signal.aborted) {
         setError(

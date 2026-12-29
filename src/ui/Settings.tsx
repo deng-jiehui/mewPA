@@ -65,7 +65,7 @@ export function Settings({
     secret.modelKey !== keys.modelKey ||
     secret.searchKey !== keys.searchKey
   const later = update.phase === 'ready' && (deferUpdate || dirty)
-  const release = (update.version || '1.8.2').replace(/\.0-preview\.1$/, ' 预览版')
+  const release = (update.version || '1.8.3').replace(/\.0-preview\.1$/, ' 预览版')
   const set = (patch: Partial<typeof form>) => {
     setForm((v) => ({ ...v, ...patch }))
     setResult('')
@@ -272,6 +272,7 @@ export function Settings({
         </h3>
         <div className="panel">
           <Toggle label="保留对话记录" checked={form.history} onChange={(history) => set({ history })} />
+          <p className="fine">开启后，附件随对话保存在本机。临时对话不保存。</p>
           <Transfer v={v} change={change} toast={toast} />
           <button className="line-link red" onClick={() => setConfirm('history')}>
             清空对话记录
@@ -312,7 +313,7 @@ export function Settings({
       </div>
       {confirm && (
         <Sheet title="确认清除？" onClose={() => setConfirm(undefined)}>
-          <p>{confirm === 'all' ? '账本、记忆与对话将永久删除。' : '仅清空对话和归档。'}</p>
+          <p>{confirm === 'all' ? '账本、记忆、对话和附件将永久删除。' : '将清空对话、附件和归档。'}</p>
           <button
             className="primary danger"
             onClick={async () => {

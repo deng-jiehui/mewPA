@@ -57,6 +57,7 @@ export interface Turn {
   interrupted?: 'stopped' | 'failed'
   retryMode?: Mode
   retryReceipt?: boolean
+  retryAudio?: boolean
   mediaReference?: MediaReference
   modality?: MediaKind
   temporary?: boolean
@@ -97,6 +98,8 @@ export interface ArchiveStore {
   pending: DigestTurn[]
 }
 export interface Chat {
+  attachmentIds?: string[]
+  activeAttachment?: string
   retained?: ArchiveStore
   archive?: DigestTurn[]
   id: string

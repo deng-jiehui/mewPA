@@ -172,9 +172,9 @@ for (const file of [csv(), excel()])
     const f = await readChatFile(file)
     const first = await runAgent(v, '这个可以吗？', { ...s, files: [f] })
     assert.equal(first.turn.files?.[0].name, file.name)
-    assert.ok(first.ledgerTopic)
+    assert.ok(first.attachment)
     assert.equal(previews.length, 1)
-    const next = await runAgent(v, follow, { ...s, ledgerTopic: first.ledgerTopic, mode: 'deep' })
+    const next = await runAgent(v, '重新发送汇总，' + follow, { ...s, attachment: first.attachment })
     assert.equal(next.turn.trace.method, 'model')
     assert.equal(previews.length, 2)
     const visible = previews[1]
@@ -196,7 +196,7 @@ for (const file of [csv(), excel()])
     const other = await runAgent(v, '刚才上传的文件里，有哪些自己转给自己？', {
       ...s,
       chat: 'other',
-      ledgerTopic: first.ledgerTopic,
+      attachment: first.attachment,
     })
     assert.match(other.turn.answer, /重新选择|重新上传/)
     assert.equal(previews.length, 2)

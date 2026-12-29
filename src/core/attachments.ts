@@ -1,4 +1,5 @@
 import { maxPicture, audioSeconds, sampleRate, toPCM } from './multimodal'
+import { localBytes } from './localFile'
 
 export function photoDimensions(w: number, h: number, edge: number) {
   if (!(w > 0 && h > 0 && w * h <= 65000000)) throw Error('图片尺寸不合适，请先裁剪。')
@@ -37,13 +38,22 @@ export async function imageFile(file: File) {
   )
     throw Error('请选择不超过 20 MB 的照片或截图，暂不支持此图片。')
   const image = new Image()
-  const url = URL.createObjectURL(file)
+  let url = URL.createObjectURL(file)
   try {
     image.src = url
     try {
       await image.decode()
     } catch {
-      throw Error('无法读取这张图片，请换用 JPEG 或 PNG。')
+      // 文件句柄失效时从相同文件的字节重新解码，无需再次打开选择器。
+      URL.revokeObjectURL(url)
+      const bytes = await localBytes(file)
+      url = URL.createObjectURL(new Blob([bytes], { type: file.type }))
+      image.src = url
+      try {
+        await image.decode()
+      } catch {
+        throw Error('无法读取这张图片，请换用 JPEG 或 PNG。')
+      }
     }
     return prepareImage(image, image.naturalWidth, image.naturalHeight)
   } finally {
@@ -125,7 +135,7 @@ function waveSamples(buf: ArrayBuffer) {
 
 export async function pcmFromFile(blob: Blob) {
   if (!blob.size || blob.size > 12 * 1024 * 1024) throw Error('请选择 12 MB 以内的语音片段。')
-  const buf = await blob.arrayBuffer()
+  const buf = await localBytes(blob)
   let samples: Float32Array
   if (typeof OfflineAudioContext === 'undefined') {
     samples = waveSamples(buf)

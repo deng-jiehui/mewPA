@@ -1,4 +1,49 @@
 /* 文件预览、提问与已发送卡片共享已有的界面配色。 */
+.attachment-context {
+  display: flex;
+  align-items: center;
+  margin: 2px 8px 0;
+  padding-left: 12px;
+  color: var(--accent);
+  background: var(--light);
+  border-radius: 17px;
+  font-size: 13px;
+}
+.attachment-context > button:first-child,
+.attachment-context > button > span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.attachment-context > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: left;
+  color: inherit;
+  min-width: 42px;
+  height: 34px;
+}
+.attachment-choice > span {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.attachment-choice small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.review-scope {
+  font-size: 12px;
+  color: var(--muted);
+}
 .tool-receipt,
 .file-progress,
 .file-title,

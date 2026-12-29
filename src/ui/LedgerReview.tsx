@@ -51,6 +51,11 @@ function ConfirmLedger({ data, decide }: Review) {
             {data.text}
           </div>
         )}
+        {file && (
+          <small className="review-scope">
+            本对话追问将沿用{full ? '整表' : '这份汇总'}，可随时停止引用。
+          </small>
+        )}
         <div className="ledger-review-actions">
           <button className="soft-btn" onClick={() => decide(false)}>
             取消
@@ -65,7 +70,7 @@ function ConfirmLedger({ data, decide }: Review) {
   )
 }
 
-// 每次请求独立确认。关闭、返回和切换对话均视为取消，不记住授权。
+// 新文件、变更范围或查询本机月簿时才请求确认。关闭、返回和切换对话均视为取消。
 export function useLedgerReview() {
   const [review, setReview] = useState<Review>()
   function request(data: LedgerPreview, signal: AbortSignal) {

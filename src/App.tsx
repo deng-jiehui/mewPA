@@ -26,8 +26,10 @@ import {
 } from 'lucide-react'
 import { type Mode, type Turn, type Vault, type Chat, uid } from './core/state'
 import { rememberInChat, rememberInterrupted } from './core/context'
-import { type DeviceVault } from './core/vault'
+import { type DeviceVault, type AttachmentWrite } from './core/vault'
 import { runAgent, commitResult, stateLabel } from './core/agent'
+import { ChatAttachments, restoreCards, useChatAttachments } from './ui/ChatAttachments'
+import { rememberAttachment, type AttachmentContext } from './core/attachmentContext'
 import type { LedgerTopic } from './core/ledgerChat'
 import { useLedgerReview } from './ui/LedgerReview'
 import { LedgerEngine, isLedgerAction } from './ledger/engine'
@@ -124,12 +126,14 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const [external, setExternal] = useState<DeviceAction>()
   const [audioFile, setAudioFile] = useState<File>()
   const [voiceDraft, setVoiceDraft] = useState(false)
+  const [audioDraft, setAudioDraft] = useState(false)
   const [files, setFiles] = useState<ChatFile[]>([])
   const [pictures, setPictures] = useState<string[]>([])
   const [receipt, setReceipt] = useState(false)
   const [zoom, setZoom] = useState<string>()
   const resetMedia = () => {
     setVoiceDraft(false)
+    setAudioDraft(false)
     setFiles([])
     setPictures([])
     setReceipt(false)
@@ -189,6 +193,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const lastLedgerTopic = useRef<LedgerTopic | undefined>(undefined)
   const ledgerReview = useLedgerReview()
   const controller = useRef<ActiveReply | null>(null)
+  const stoppedWrite = useRef<Promise<number> | undefined>(undefined)
   const broadcaster = useRef<BroadcastChannel | null>(null)
   const toastTimer = useRef<number>(0)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -201,6 +206,8 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setMessage(''), 2900)
   }, [])
+  const chat = v.chats.find((c) => c.id === currentId)
+  const shelf = useChatAttachments(db, currentId, chat, v.settings.history && !privateMode, toast)
   const priorNotes = useRef(v.memories)
   useEffect(() => {
     const previous = priorNotes.current
@@ -210,6 +217,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     const deleted = previous.filter((m) => !current.has(m.id))
     if (!deleted.length) return
     lastLedgerTopic.current = undefined
+    shelf.reset()
     controller.current?.abort()
     if (liveChat.current) liveChat.current = withoutReferences(liveChat.current, deleted)
     setTransient((old) => withoutReferences({ id: currentId, at: 0, turns: old }, deleted).turns)
@@ -222,6 +230,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   useLayoutEffect(
     () => () => {
       lastLedgerTopic.current = undefined
+      shelf.reset()
       controller.current?.abort()
     },
     [
@@ -247,9 +256,9 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     [db, toast],
   )
   const change = useCallback(
-    async (fn: (s: Vault) => void) => {
+    async (fn: (s: Vault) => void, attachment?: AttachmentWrite) => {
       try {
-        const next = await db.change(fn)
+        const next = await db.change(fn, attachment)
         setV((old) => (old.revision > next.revision ? old : next))
         broadcaster.current?.postMessage(next.revision)
         return true
@@ -268,10 +277,11 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       setPanel(undefined)
       controller.current?.abort()
       lastLedgerTopic.current = undefined
+      shelf.reset()
       liveChat.current = undefined
       setTransient([])
       setWebTurn(undefined)
-      void refresh()
+      void refresh().then(shelf.reset)
     }
     return () => channel.close()
   }, [refresh])
@@ -325,16 +335,15 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       document.removeEventListener('visibilitychange', active)
     }
   }, [refresh, toast, setPage])
-  const chat = v.chats.find((c) => c.id === currentId)
   const turns = useMemo(
     () =>
       [
-        ...(chat?.turns || []),
+        ...restoreCards(chat?.turns || [], shelf.items),
         ...transient.filter((t) =>
           t.trace.notes.every((id) => v.settings.memory && v.memories.some((n) => n.id === id)),
         ),
       ].sort((a, b) => a.at - b.at),
-    [chat?.turns, transient, v.settings.memory, v.memories],
+    [chat?.turns, shelf.items, transient, v.settings.memory, v.memories],
   )
   const stored = useMemo(() => {
     if (page !== 'web' || !webTurn) return
@@ -391,6 +400,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     controller.current?.abort()
     lastLedgerId.current = undefined
     lastLedgerTopic.current = undefined
+    shelf.reset()
     setId(id)
     liveChat.current = undefined
     setTransient([])
@@ -416,6 +426,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     resetMedia()
     controller.current?.abort()
     setId(uid())
+    shelf.reset()
     liveChat.current = undefined
     setTransient([])
     setWebTurn(undefined)
@@ -429,7 +440,37 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     const turn: Turn = { ...active.turn, answer: active.text, interrupted: 'stopped' }
     if (active.web) setWebTurn(turn)
     else {
-      if (active.audience) {
+      if (active.attachment) {
+        const context = rememberAttachment(active.attachment, turn.question, turn.answer, true)
+        shelf.retain(context)
+        if (active.text.trim() && !privateMode && v.settings.history) {
+          if (turn.files || turn.pictures || turn.retryAudio) turn.id = context.id
+          turn.trace = {
+            ...turn.trace,
+            method: 'model',
+            audience: context.audience,
+            financial: context.source.kind === 'statement',
+            paired: !!relay,
+          }
+          if (context.source.kind === 'statement')
+            turn.fileScope = context.source.full ? 'full' : 'summary'
+          if (context.source.kind === 'files')
+            turn.fileScope = context.source.files.some((f) => f.partial) ? 'excerpt' : 'full'
+          // 中断时也要等文件和问答一起写完。随后立即提交的追问使用写入后的版本号。
+          const save = change(
+            (s) => {
+              if (s.revision !== v.revision) throw Error('资料已更新，未保存中断消息')
+            },
+            { turn, context },
+          ).then((ok) => {
+            if (!ok) setTransient((old) => keepOnPage(old, turn))
+            return v.revision + Number(ok)
+          })
+          stoppedWrite.current = save
+          setPending(undefined)
+          return
+        }
+      } else if (active.audience) {
         const live = liveChat.current ?? { id: currentId, at: turn.at, turns: [] }
         rememberInterrupted(live, {
           id: turn.id,
@@ -459,6 +500,10 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       (attached.length ? filePrompt : '') ||
       (selected.length ? (bill ? '识别小票并核对账目' : '请描述图片中的主要内容。') : '')
     if (!q || controller.current?.saving) return
+    if (!web && shelf.loading) {
+      toast('正在读取对话附件')
+      return
+    }
     if (attached.length && !canReadFiles) {
       toast(restoring ? '连接中' : '请连接模型')
       return
@@ -474,10 +519,11 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       pictures: selected.length ? selected : undefined,
       modality: voice ? 'voice' : undefined,
       retryReceipt: bill,
+      retryAudio: draft ? audioDraft : retry?.retryAudio,
     })
     controller.current = request
     const target = web ? uid() : currentId
-    const start = v.revision
+    let start = v.revision
     const valid = () => controller.current === request && !request.signal.aborted
     const stage = (stage: string) => {
       if (valid()) setPending({ turn: { ...request.turn, answer: request.text }, stage, web })
@@ -489,6 +535,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       setPictures([])
       setFiles([])
       setVoiceDraft(false)
+      setAudioDraft(false)
       setReceipt(false)
     }
     if (web) setWebTurn(undefined)
@@ -514,6 +561,11 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       else setTransient((old) => keepOnPage(old, turn))
     }
     try {
+      if (stoppedWrite.current) {
+        start = Math.max(start, await stoppedWrite.current)
+        if (!valid()) return
+        stoppedWrite.current = undefined
+      }
       const selectedVault = restoring ? { ...v, settings: { ...v.settings, useModel: false } } : v
       const result = await runAgent(selectedVault, q, {
         mode: kind,
@@ -522,6 +574,12 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         temporary: privateMode,
         liveChat: web ? undefined : liveChat.current,
         voiceInput: voice,
+        audioFile: request.turn.retryAudio && !attached.length && !selected.length,
+        attachment: web ? undefined : shelf.selected(),
+        library: web ? undefined : shelf.items,
+        onAttachment: (context) => {
+          if (valid() && !web) request.attachment = context
+        },
         signal: request.signal,
         step: stage,
         onText: update,
@@ -534,9 +592,6 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         lastLedgerId: lastLedgerId.current,
         ledgerState: web ? undefined : async () => (await invoke('read', {})) as LedgerState,
         ledgerTopic: web ? undefined : lastLedgerTopic.current,
-        onStatementApproved: (topic) => {
-          if (valid() && !web) lastLedgerTopic.current = topic
-        },
         confirmLedger: web
           ? undefined
           : (data) =>
@@ -565,21 +620,27 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         failed('回答中断')
         return
       }
-      if (!result.volatile || result.write) {
+      const record =
+        !web && result.attachment && !privateMode && v.settings.history
+          ? { turn: result.turn, context: result.attachment }
+          : undefined
+      if (!result.volatile || result.write || record) {
         request.saving = true
         setPending((last) => last && { ...last, saving: true })
         const saved = await change((s) => {
           request.signal.throwIfAborted()
           if (start !== s.revision) throw Error('资料已更新，请重试')
           commitResult(s, target, result)
-        })
+        }, record)
         if (!valid()) return
         if (!saved) {
           failed('保存失败')
           return
         }
       }
-      if (!web) {
+      if (!web && result.attachment) {
+        shelf.retain(result.attachment)
+      } else if (!web) {
         const active =
           liveChat.current?.id === target
             ? liveChat.current
@@ -588,7 +649,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         liveChat.current = active
       }
       if (web) setWebTurn(result.turn)
-      else if (result.volatile) setTransient((old) => keepOnPage(old, result.turn))
+      else if (result.volatile && !record) setTransient((old) => keepOnPage(old, result.turn))
     } catch (e) {
       if (valid()) {
         failed(errorMessage(e))
@@ -600,6 +661,16 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         controller.current = null
         setPending(undefined)
       }
+    }
+  }
+  async function chooseAttachment(item?: AttachmentContext) {
+    if (controller.current) return
+    shelf.select(item)
+    if (!privateMode && v.settings.history && chat?.attachmentIds?.length) {
+      await change((s) => {
+        const found = s.chats.find((c) => c.id === currentId)
+        if (found && (!item || found.attachmentIds?.includes(item.id))) found.activeAttachment = item?.id
+      })
     }
   }
   const composerTap = useComposerTap()
@@ -774,6 +845,14 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           </div>
           <div className="composer-wrap">
             <div className="composer" {...composerTap}>
+              {!files.length && !pictures.length && !audioDraft && mode === 'auto' && (
+                <ChatAttachments
+                  items={shelf.items}
+                  active={shelf.active}
+                  choose={chooseAttachment}
+                  busy={busy}
+                />
+              )}
               {!!files.length && (
                 <>
                   <FileCards
@@ -852,7 +931,10 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                   value={input}
                   onChange={(e) => {
                     setInput(e.target.value)
-                    if (!e.target.value.trim()) setVoiceDraft(false)
+                    if (!e.target.value.trim()) {
+                      setVoiceDraft(false)
+                      setAudioDraft(false)
+                    }
                   }}
                   onKeyDown={(e) => {
                     if (
@@ -892,7 +974,11 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                   className="send"
                   type="button"
                   aria-label="发送"
-                  disabled={pending?.saving || (!input.trim() && !pictures.length && !files.length)}
+                  disabled={
+                    shelf.loading ||
+                    pending?.saving ||
+                    (!input.trim() && !pictures.length && !files.length)
+                  }
                   onClick={submitComposer}
                 >
                   <ArrowUp size={23} strokeWidth={2.5} />
@@ -1115,8 +1201,12 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             setAudioFile(undefined)
             setTool(undefined)
           }}
-          insert={(text) => {
+          insert={(text, file) => {
             setVoiceDraft(true)
+            if (file) {
+              setAudioDraft(true)
+              setMode('auto')
+            }
             setInput((prev) => (prev + (prev ? ' ' : '') + text).slice(0, 3000))
             setAudioFile(undefined)
             setTool(undefined)
@@ -1221,10 +1311,11 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                 <>
                   <button
                     className="red"
-                    onClick={() => {
-                      void change((s) => {
+                    onClick={async () => {
+                      const removed = await change((s) => {
                         s.chats = s.chats.filter((v) => v.id !== c.id)
                       })
+                      if (!removed) return
                       if (c.id === currentId) newChat()
                       setRemoving(undefined)
                       setWebTurn(undefined)
@@ -1275,6 +1366,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
               setPictures(pictures)
               setReceipt(receipt)
               setVoiceDraft(voiceDraft)
+              setAudioDraft(audioDraft)
               setWebTurn(undefined)
               setSearchText('')
             }}

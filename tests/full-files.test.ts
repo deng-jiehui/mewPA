@@ -114,7 +114,75 @@ test('整表模式发送与确认页一致的全部可见文本，保留未计�
   assert.equal(chat.turns.length, 0)
   assert.doesNotMatch(JSON.stringify(v), /demo-trade|虚构文件表头/)
 })
-test('追问沿用同一份文件，每次重新选择范围，拒绝时不出网', async () => {
+test('只确认一次整表，连续省略主语的追问仍有原表、前情和当月分类，不改查月簿', async () => {
+  const { v, session, calls, reviews } = fixture()
+  const file = await readChatFile(
+    new File(
+      [
+        [
+          header,
+          ...[
+            ['2024-11-30', '租金', '800.00'],
+            ['2024-12-01', '青山咖啡', '26.00'],
+            ['2024-12-02', '明月餐厅', '16.00'],
+            ['2024-12-03', '地铁', '5.00'],
+          ].map(([day, shop, money], i) => [
+            day + ' 10:00:00',
+            '商户消费',
+            shop,
+            '商品',
+            '支出',
+            money,
+            '零钱',
+            '支付成功',
+            'trade-' + i,
+            'order-' + i,
+            '备注-' + i,
+          ]),
+        ]
+          .map((r) => r.join(','))
+          .join('\n'),
+      ],
+      '账单.csv',
+    ),
+  )
+  let result = await runAgent(v, '请帮我总结一下12月份支付开销', { ...session, files: [file] })
+  for (const q of [
+    '我想问一下这个账单里哪一方面开销最大',
+    '你看不到消费类型是吗',
+    '但是账单里有店铺名啊',
+    '确认查询',
+    '每个类型都告诉我',
+  ]) {
+    result = await runAgent(v, q, { ...session, attachment: result.attachment })
+    assert.equal(reviews.length, 1, q)
+    assert.equal(result.turn.trace.method, 'model', q)
+    assert.equal(result.turn.files, undefined)
+    assert.equal(result.turn.fileScope, 'full')
+    const wire = calls.at(-1)!
+    assert.equal(wire.filter((m) => m.content === file.text).length, 1, q)
+    assert.equal(wire.at(-1)!.content, q)
+    const background = wire
+      .slice(2, -1)
+      .map((m) => m.content)
+      .join('\n')
+    assert.match(background, /2024-12/)
+    assert.match(background, /餐饮.*42\.00/)
+    assert.match(background, /交通.*5\.00/)
+    assert.doesNotMatch(background, /住房.*800/)
+    assert.match(background, /12月份支付开销/)
+    commitResult(v, 'chat1', result)
+  }
+  assert.equal(calls.length, 6)
+  assert.equal(v.chats.length, 0)
+  assert.match(JSON.stringify(calls.at(-1)), /确认查询/)
+  const changed = await runAgent(v, '那11月呢？', { ...session, attachment: result.attachment })
+  assert.match(calls.at(-1)![2].content, /2024-11/)
+  assert.match(calls.at(-1)![2].content, /住房.*800/)
+  await runAgent(v, '全部月份一起呢？', { ...session, attachment: changed.attachment })
+  assert.match(calls.at(-1)![2].content, /847\.00/)
+})
+test('仅汇总追问只复用最初确认的快照，扩大范围需重新同意，拒绝时不出网', async () => {
   const { v, session, calls, reviews } = fixture()
   const file = await readChatFile(spreadsheet())
   const first = await runAgent(v, '这个可以吗', {
@@ -125,20 +193,24 @@ test('追问沿用同一份文件，每次重新选择范围，拒绝时不出�
   assert.equal(calls.length, 1)
   assert.doesNotMatch(JSON.stringify(calls[0]), /demo-trade/)
   assert.equal(first.turn.fileScope, 'summary')
-  const again = { ...session, ledgerTopic: first.ledgerTopic }
-  const next = await runAgent(v, question, again)
-  assert.equal(calls.length, 2)
+  const again = { ...session, attachment: first.attachment }
+  const summary = await runAgent(v, '每个类型都告诉我', again)
+  assert.equal(summary.turn.fileScope, 'summary')
+  assert.equal(reviews.length, 0)
+  assert.equal(calls[1][1].content, calls[0][1].content)
+  assert.doesNotMatch(JSON.stringify(calls[1]), /demo-trade|测试商户|校验-/)
+  const next = await runAgent(v, '请改发整表', again)
+  assert.equal(calls.length, 3)
   assert.ok(reviews[0].fullText === file.text)
-  assert.ok(calls[1].some((m) => m.content === file.text))
+  assert.ok(calls[2].some((m) => m.content === file.text))
   assert.equal(next.turn.fileScope, 'full')
   for (const q of [
-    '第 326 行备注写了什么',
-    '这张表最后一笔是什么',
-    '12 月份开销里有多少是自己转给自己的？',
+    '发整表，查第 326 行备注写了什么',
+    '改发整表，查这张表最后一笔是什么',
+    '请发送完整账单',
   ]) {
     const r = await runAgent(v, q, {
       ...again,
-      mode: 'deep',
       confirmLedger: async (p) => {
         assert.ok(p.fullText === file.text)
         return false
@@ -146,9 +218,9 @@ test('追问沿用同一份文件，每次重新选择范围，拒绝时不出�
     })
     assert.equal(r.cancelled, true, q)
   }
-  assert.equal(calls.length, 2)
+  assert.equal(calls.length, 3)
   await runAgent(v, '刚才上传的文件里有哪些支出？', { ...again, chat: 'other' })
-  assert.equal(calls.length, 2)
+  assert.equal(calls.length, 3)
   assert.equal(reviews.length, 1)
 })
 test('改变接收方、授权值不合法或没有可见文件均不能带走明细', async () => {
@@ -183,6 +255,64 @@ test('普通长文件完整送达，允许明确要求仅发节选', async () =>
   assert.equal(short.turn.fileScope, 'excerpt')
   assert.ok(calls[1].some((m) => m.content.includes('原文节选')))
   assert.ok(!calls[1].some((m) => m.content.includes(long.text)))
+  await runAgent(v, '校验-313-完在第几行？', { ...session, attachment: short.attachment })
+  assert.equal(calls[2][1].content, calls[1][1].content)
+  assert.ok(!calls[2][1].content.includes(long.text))
+})
+
+test('所有普通文件共用已发送的文字，多附件不重复生成卡片，不混入其他会话和明确联网请求', async () => {
+  const { v, session, calls } = fixture()
+  for (const format of ['pdf', 'docx', 'pptx', 'xlsx', 'tsv', 'md', 'json', 'py', 'txt']) {
+    const files = ['红', '绿', '蓝'].map((item, i) => ({
+      name: item + '.' + format,
+      format,
+      size: 21,
+      text: item + '-证据-' + i + '-尾' + (i === 1 ? 'Z'.repeat(23000) : ''),
+    }))
+    const one = await runAgent(v, '比较三种方案', { ...session, files })
+    const next = await runAgent(v, '第二个呢？', { ...session, attachment: one.attachment })
+    assert.ok(next.volatile)
+    assert.equal(next.turn.files, undefined)
+    assert.equal(next.turn.fileScope, 'full')
+    const wire = calls.at(-1)!
+    for (const f of files) assert.equal(wire.filter((m) => m.content.includes(f.text)).length, 1)
+    assert.match(wire.at(-1)!.content, /比较三种方案/)
+    assert.match(wire.at(-1)!.content, /第二个呢/)
+    assert.ok(wire.length <= 5)
+    const count = calls.length
+    await runAgent(v, '别上传这份文件', { ...session, attachment: next.attachment })
+    await runAgent(v, '查看文件', { ...session, attachment: next.attachment, chat: 'new' })
+    assert.equal(calls.length, count)
+    commitResult(v, 'chat1', next)
+    assert.equal(v.chats.length, 0)
+  }
+})
+
+test('图片追问复用压缩图，禁止把小票操作当作普通图片上下文', async () => {
+  const { v, session, calls } = fixture()
+  const jpeg =
+    'data:image/jpeg;base64,' +
+    Buffer.from([255, 216, 255, 224, ...new Uint8Array(90), 255, 217]).toString('base64')
+  const first = await runAgent(v, '这是什么？', { ...session, pictures: [jpeg] })
+  const follow = await runAgent(v, '右下角呢', { ...session, attachment: first.attachment })
+  assert.ok(JSON.stringify(calls[1]).includes(jpeg))
+  assert.match(JSON.stringify(calls[1]), /这是什么/)
+  assert.equal(follow.turn.pictures, undefined)
+  assert.ok(follow.volatile)
+  const receipt = await runAgent(v, '小票记账', { ...session, pictures: [jpeg], receipt: true })
+  assert.equal(receipt.attachment, undefined)
+})
+
+test('音频文件只沿用已发的转写，不要求重新选择音频', async () => {
+  const { v, session, calls } = fixture()
+  const first = await runAgent(v, '虚构转写：会议地点是秋水厅。', {
+    ...session,
+    voiceInput: true,
+    audioFile: true,
+  })
+  const next = await runAgent(v, '地点呢？', { ...session, attachment: first.attachment })
+  assert.ok(next.volatile)
+  assert.match(JSON.stringify(calls.at(-1)), /秋水厅/)
 })
 
 async function phone(t: TestContext, rejected = 0) {
@@ -239,6 +369,16 @@ test('651 行账单穿过加密配对后仍为单个完整模型请求，普通�
   assert.equal(seen.length, 1)
   assert.ok(seen[0].stream)
   assert.ok(seen[0].messages.some((m) => m.content === file.text))
+  const follow = await runAgent(v, '每个类型都告诉我', {
+    ...session,
+    relay,
+    attachment: result.attachment,
+    onText: (text) => out.push(text),
+  })
+  assert.equal(follow.turn.answer, '收到整表')
+  assert.equal(seen.length, 2)
+  assert.ok(seen[1].messages.some((m) => m.content === file.text))
+  assert.ok(seen[1].messages.some((m) => m.content.includes(question)))
   assert.doesNotMatch(frames.join(''), /demo-trade|虚构文件|测试商户|收到整表/)
   const chat = seen[0]
   const start = (body: object) =>
@@ -264,7 +404,7 @@ test('651 行账单穿过加密配对后仍为单个完整模型请求，普通�
     }),
     { status: 400 },
   )
-  assert.equal(seen.length, 1)
+  assert.equal(seen.length, 2)
 })
 test('旧配对与长上下文拒绝明确反馈，不能降成节选或偷偷再请求一次', async (t) => {
   const { seen, relay } = await phone(t, 413)
@@ -281,6 +421,7 @@ test('旧配对与长上下文拒绝明确反馈，不能降成节选或偷偷�
   assert.match(denied.turn.answer, /拆分|汇总/)
   assert.doesNotMatch(denied.turn.answer, /不可公开/)
   assert.equal(denied.turn.fileScope, undefined)
+  assert.equal(denied.attachment, undefined)
   assert.equal(seen.length, 1)
 })
 test('账单整表授权只针对展示的数据，等待时不能被另一份文件替换', async () => {
@@ -316,7 +457,7 @@ test('指定月份只改变核算范围，整表仍保留其他月份，切回�
   assert.doesNotMatch(reviews[0].text, /2024-11/)
   const next = await runAgent(v, '这份文件只发汇总', {
     ...session,
-    ledgerTopic: original.ledgerTopic,
+    attachment: original.attachment,
     confirmLedger: async (p) => {
       assert.equal(p.summaryOnly, true)
       return true
@@ -368,7 +509,7 @@ test('整表与汇总按次批准。断开后或切换接收方不得引用旧�
     { name: 'AbortError' },
   )
   v.settings.endpoint = 'https://different.example/v1'
-  const result = await runAgent(v, question, { ...session, ledgerTopic: first.ledgerTopic })
+  const result = await runAgent(v, question, { ...session, attachment: first.attachment })
   assert.match(result.turn.answer, /重新选择/)
   assert.equal(calls.length, 1)
   assert.equal(reviews.length, 1)

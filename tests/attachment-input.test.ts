@@ -3,6 +3,32 @@ import assert from 'node:assert/strict'
 import { microphone, photoDimensions, imageFile, pcmFromFile } from '../src/core/attachments'
 import { toPCM } from '../src/core/multimodal'
 import { decodePCM } from '../server/voice/recognize'
+import { readChatFile } from '../src/core/chatFiles'
+
+test('本地文件暂时不可读时可以恢复，取消或拒绝权限后不再读取', async () => {
+  const file = new File(['秋水笔记'], '秋水.txt')
+  const read = file.arrayBuffer.bind(file)
+  let count = 0
+  file.arrayBuffer = async () => {
+    if (++count < 3) throw new DOMException('暂不可用', 'NotFoundError')
+    return read()
+  }
+  assert.equal((await readChatFile(file)).text, '秋水笔记')
+  assert.equal(count, 3)
+  const abort = new AbortController()
+  file.arrayBuffer = async () => {
+    count++
+    abort.abort()
+    throw new DOMException('不可用', 'NotFoundError')
+  }
+  await assert.rejects(readChatFile(file, abort.signal), { name: 'AbortError' })
+  file.arrayBuffer = async () => {
+    count++
+    throw new DOMException('拒绝访问', 'NotAllowedError')
+  }
+  await assert.rejects(readChatFile(file), { name: 'NotAllowedError' })
+  assert.equal(count, 5)
+})
 
 test('相机和相册缩放保持方向与纵横比，拒绝空图片和不受支持的文件', async () => {
   assert.deepEqual(photoDimensions(4000, 3000, 1600), [1600, 1200])

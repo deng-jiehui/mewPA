@@ -108,7 +108,7 @@ export function FileCards({ files, question, busy, remove, reuse, scope, chooseE
       </div>
       {reuse && (
         <button type="button" className="file-reuse" disabled={busy} onClick={reuse}>
-          用{files.length > 1 ? '这些' : '这份'}文件追问
+          {files.some((f) => f.statement) ? '重新选择范围' : '重新添加'}
           <ArrowUpRight size={15} />
         </button>
       )}

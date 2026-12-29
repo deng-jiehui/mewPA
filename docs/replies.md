@@ -1,5 +1,7 @@
 # mewPA 1.8.1 · 边看边问
 
+本文保留 1.8.1 的实现和验证记录。1.8.3 起文件、账单、图片和音频转写的自动引用与本机保存规则见[对话附件](files.md)。
+
 <p align="center">
   <img src="screens/stream19-live.png" width="35%" alt="流式回答和独立的停止、发送按钮">
   <img src="screens/stream19-file.png" width="35%" alt="已停止的回复和移到消息中的附件">

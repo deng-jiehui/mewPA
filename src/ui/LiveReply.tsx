@@ -13,7 +13,7 @@ export function beginReply(
   question: string,
   mode: Mode,
   web: boolean,
-  extras: Pick<Turn, 'files' | 'pictures' | 'modality' | 'retryReceipt'>,
+  extras: Pick<Turn, 'files' | 'pictures' | 'modality' | 'retryReceipt' | 'retryAudio'>,
 ) {
   const at = Date.now()
   const turn: Turn = {
@@ -34,6 +34,7 @@ export function beginReply(
     saving: false,
     text: '',
     audience: undefined as string | undefined,
+    attachment: undefined as import('../core/attachmentContext').AttachmentContext | undefined,
   })
 }
 export type ActiveReply = ReturnType<typeof beginReply>
