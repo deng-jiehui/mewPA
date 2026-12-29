@@ -1,0 +1,1 @@
+import{h as e}from"./index-CMhRm_hD.js";async function t(t,n,r){if(e.available){await e.exportFile(t,n,r);return}let i=URL.createObjectURL(new Blob([n],{type:r+`;charset=utf-8`})),a=document.createElement(`a`);a.href=i,a.download=t,document.body.append(a),a.click(),a.remove(),setTimeout(()=>URL.revokeObjectURL(i),3e4)}export{t};
