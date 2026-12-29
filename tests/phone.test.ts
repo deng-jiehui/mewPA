@@ -76,7 +76,7 @@ test('配对、对话、搜索和状态查询通过加密的公网请求往返�
   const link = makeLink(publicHost, invite)
   const relay = await pairPhone(parsePair(link)!, network)
   assert.equal(relay.model, 'model-A')
-  const result = await runAgent(fresh(), reqText, { relay, ledger: async () => null })
+  const result = await runAgent(fresh(), reqText, { relay })
   assert.equal(result.turn.answer, answer)
   await relayCall({ relay }, 'search', { query: '西湖', deep: false, official: false })
   const status = await relayCall({ relay }, 'status', {})
@@ -94,7 +94,7 @@ test('重复投递同一请求不会重复扣费，另一个授权也不能读�
   const { invite, network, raw, server, upstream } = build(t)
   const first = parsePair(makeLink(publicHost, invite))!
   const relay = await pairPhone(first, network)
-  await runAgent(fresh(), reqText, { relay, ledger: async () => null })
+  await runAgent(fresh(), reqText, { relay })
   const r = raw.at(-1)!
   assert.equal(
     (await server.inject({ method: 'POST', url: r.path, headers: r.headers, payload: r.request }))
@@ -117,7 +117,7 @@ test('同一配对在一分钟内超过旧的 20 次模型、40 次检索及 120
   const { invite, network, upstream } = build(t)
   const relay = await pairPhone(parsePair(makeLink(publicHost, invite))!, network)
   for (let i = 0; i < 125; i++) {
-    const r = await runAgent(fresh(), reqText, { relay, ledger: async () => null })
+    const r = await runAgent(fresh(), reqText, { relay })
     assert.equal(r.turn.answer, answer, '第 ' + (i + 1) + ' 次对话')
     const report = await relayCall({ relay }, 'search', { query: '西湖', deep: false, official: false })
     assert.equal((report as any).report.evidence[0].title, '西湖')

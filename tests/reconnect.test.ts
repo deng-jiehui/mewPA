@@ -9,7 +9,7 @@ import type { Fetcher } from '../src/core/http'
 
 const origin = 'https://deng-jiehui.github.io'
 const address = 'https://phone-a.tunnelmole.net/v1'
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, expiresAt: number | null = Date.now() + 3600000) {
   await removeDevice()
   const invite = issueInvite()
   let live = address
@@ -18,7 +18,7 @@ async function fixture(t: TestContext) {
     invite,
     apiKey: 'upstream-secret',
     origins: [origin],
-    expiresAt: Date.now() + 3600000,
+    expiresAt,
     model: 'model',
     upstream: 'https://model.example/v1',
     vision: true,
@@ -114,7 +114,7 @@ test('本机授权不能跨来源恢复，过期后在本地停止重连', async
   const n = f.count()
   await assert.rejects(reconnectDevice(f.record, 'https://another.example', f.fetcher))
   await assert.rejects(
-    reconnectDevice(f.record, origin, f.fetcher, undefined, undefined, f.session.expiresAt),
+    reconnectDevice(f.record, origin, f.fetcher, undefined, undefined, f.session.expiresAt!),
     { status: 410 },
   )
   assert.equal(f.count(), n)
@@ -129,4 +129,16 @@ test('非配对电脑返回的网关错误不会被当成用户撤销，避免�
     )
   }
   assert.equal((await reconnectDevice(f.record, origin, f.fetcher)).token, f.session.token)
+})
+
+test('没有截止时间的配对可跨年恢复，不跳过设备撤销检查', async (t) => {
+  const f = await fixture(t, null)
+  assert.equal(f.session.expiresAt, null)
+  const later = Date.now() + 400 * 86400000
+  const restored = await reconnectDevice(f.record, origin, f.fetcher, undefined, undefined, later)
+  assert.equal(restored.token, f.session.token)
+  assert.equal(restored.expiresAt, null)
+  await relayCall({ relay: restored }, 'disconnect', {})
+  await assert.rejects(reconnectDevice(f.record, origin, f.fetcher, undefined, undefined, later))
+  assert.equal(f.paid(), 0)
 })

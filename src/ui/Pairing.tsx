@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Laptop, ShieldCheck, RefreshCw, ScanLine, Unplug } from 'lucide-react'
+import { Laptop, RefreshCw, ScanLine, Unplug } from 'lucide-react'
 import {
   pairPhone,
   parsePair,
@@ -75,7 +75,7 @@ export function PairSheet({
           或粘贴电脑生成的配对链接
           <input
             type="password"
-            placeholder="在这里粘贴完整链接"
+            placeholder="粘贴配对链接"
             value={link}
             autoComplete="off"
             disabled={waiting}
@@ -91,15 +91,11 @@ export function PairSheet({
       {invite ? (
         <>
           <p className="pair-host">{new URL(invite.endpoint).hostname}</p>
-          <p className="fine">
-            请核对电脑上显示的地址，只确认自己生成的配对。配对后将开启新对话，并断开旧页面。
-          </p>
+          <p className="fine">仅配对可信电脑</p>
         </>
-      ) : (
-        <p className="fine">
-          {link ? '链接无效，请从电脑重新复制。' : '请使用电脑上的私人配对卡，请勿粘贴模型密钥。'}
-        </p>
-      )}
+      ) : link ? (
+        <p className="fine">链接无效</p>
+      ) : null}
       {scanned && (
         <button
           disabled={waiting}
@@ -111,15 +107,6 @@ export function PairSheet({
         >
           换一张配对码
         </button>
-      )}
-      {invite && (
-        <div className="pair-note">
-          <ShieldCheck size={18} />
-          <div>
-            模型密钥留在电脑上。手机和电脑间的消息会加密。电脑会将问题发给模型或搜索服务，可能产生费用。
-            月簿、长期记忆和配对前的聊天记录留在手机上。
-          </div>
-        </div>
       )}
       {error && (
         <p className="notice" role="alert">
@@ -135,14 +122,11 @@ export function PairSheet({
               onChange={(e) => setRemember(e.target.checked)}
               disabled={waiting}
             />
-            <span>
-              在此设备记住配对<small>有效期内自动连接。公用设备请取消勾选。</small>
-            </span>
+            <span>在此设备记住配对</span>
           </label>
           <button className="primary" type="button" onClick={pair} disabled={!invite || waiting}>
             {waiting ? '正在连接…' : '确认配对'}
           </button>
-          <p className="fine pair-foot">中转站密钥只留在电脑上。</p>
         </>
       )}
     </Sheet>
@@ -180,9 +164,6 @@ export function ComputerPanel({
     return (
       <div className="panel pair-info">
         <b>{state.phase === 'joining' ? '正在恢复连接' : '已记住电脑 · 暂未连通'}</b>
-        <p className="fine">
-          电脑在线后会自动重试。若临时网址已变更，可在电脑上打开原配对卡，输入二维码下方的主机名。
-        </p>
         <button
           className="soft-btn"
           disabled={state.phase === 'joining'}
@@ -232,13 +213,16 @@ export function ComputerPanel({
         </button>
       </div>
     )
-  const expired = now >= relay.expiresAt
-  const until = new Date(relay.expiresAt).toLocaleString('zh-CN', {
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  const expired = relay.expiresAt !== null && now >= relay.expiresAt
+  const until =
+    relay.expiresAt === null
+      ? null
+      : new Date(relay.expiresAt).toLocaleString('zh-CN', {
+          month: 'numeric',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
   async function refresh() {
     if (!relay || checking) return
     setChecking(true)
@@ -291,13 +275,8 @@ export function ComputerPanel({
         </p>
       )}
       <p className="fine">
-        {until} 到期 · {new URL(relay.endpoint).hostname}
-      </p>
-      <p className="fine">
-        {state.remembered
-          ? '已在本机记住配对，重新打开应用时会自动连接。断开会移除本机凭证。'
-          : '仅本次连接。重新扫码时可选记住设备。'}
-        对话和检索不限次数，上游可能计费。
+        {until && until + ' 到期 · '}
+        {new URL(relay.endpoint).hostname}
       </p>
       {error && (
         <p className="notice" role="alert">

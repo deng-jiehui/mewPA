@@ -82,6 +82,8 @@ function currencyNumbers(q: string) {
 }
 
 export function ledgerIntent(q: string) {
+  if (/预算|报价|文案|稿件|合同|插件|开发|写代码/.test(q) && !/月簿|账目|账单|那笔|记一笔/.test(q))
+    return false
   const edit = remove.test(q) || modify.test(q)
   if (
     /(?:记忆|习惯|对话|偏好|日历|日程|提醒|短信|邮件|开发|编程)/.test(q) &&
@@ -101,6 +103,10 @@ export function ledgerIntent(q: string) {
       q,
     )
   )
+}
+// 写入意图只产生待核对的本机草稿。明细查询走独立的只读授权流程。
+export function ledgerMutation(q: string) {
+  return ledgerIntent(q) && (remove.test(q) || modify.test(q) || !list.test(q))
 }
 function requestedDay(q: string, date: Date) {
   if (q.includes('前天'))
@@ -186,7 +192,7 @@ export function planLedger(
         ...base,
         op,
         rows: [entry],
-        hint: sourceOf(q) ? undefined : '未指定渠道，暂选微信支付，可在确认前修改。',
+        hint: sourceOf(q) ? undefined : '默认微信支付',
       }
     } catch {
       return help('金额或日期无法确认，请在月簿填写。')

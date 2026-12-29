@@ -547,7 +547,6 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
     missing > 0 ? (
       <section className="ml-card ml-hints">
         {title('待补记 · ' + missing)}
-        <p className="ml-muted">收到了支付提醒，但没有金额。确认实际消费后再补记。</p>
         {hints.map((h) => (
           <div className="ml-hint-row" key={h.id}>
             <div>
@@ -571,7 +570,6 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
             </button>
           </div>
         ))}
-        {missing > hints.length && <p className="ml-muted">处理上面的提醒后会显示更早的记录。</p>}
       </section>
     ) : null
   function title(label: string, link?: string, fn?: () => void) {
@@ -592,12 +590,6 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
     setGroup(name)
     setType('expense')
   }
-  const help = (
-    <p className="ml-note">
-      仅在本机处理。勿上传验证码、账号密码、压缩包或交易证明 PDF。请自行解压邮件附件，再选择 CSV 或 XLSX
-      明细。
-    </p>
-  )
   const totals = summary.categories
   const userChoices = Object.entries(SOURCES).map(([k, v]) => (
     <option key={k} value={k}>
@@ -735,14 +727,14 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
           {checking.length > 0 && (
             <button className="ml-notice" onClick={() => go('待核对')}>
               <CircleHelp size={16} />
-              {checking.length} 笔交易待核对，暂未计入
+              {checking.length} 笔待核对
               <ChevronRight size={16} />
             </button>
           )}
           {missing > 0 && (
             <button className="ml-notice ml-hint-notice" onClick={() => go('待核对')}>
               <CircleHelp size={16} />
-              {missing} 条付款提示缺少金额 · 去补记
+              {missing} 条待补记
               <ChevronRight size={16} />
             </button>
           )}
@@ -757,7 +749,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
               />
               {masked && (
                 <div className="ml-masked">
-                  <p>部分通知只显示“收到一条消息”，无法判断是否付款。可以补记或导入账单。</p>
+                  <p>通知已隐藏金额</p>
                   <div>
                     <button
                       type="button"
@@ -778,15 +770,9 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
           )}
           {!monthly.length ? (
             <section className="ml-card">
-              {title(rows.length ? '当月还没有记录' : '把常用渠道放在一起')}
-              <p className="ml-muted">导入支付应用的个人对账文件，确认后入账。</p>
-              <Action
-                name="wechat"
-                title="微信支付"
-                note="支持 XLSX、CSV 账单"
-                run={() => open('import')}
-              />
-              <Action name="alipay" title="支付宝" note="支持 CSV 账单" run={() => open('import')} />
+              {title('导入渠道')}
+              <Action name="wechat" title="微信支付" note="XLSX / CSV" run={() => open('import')} />
+              <Action name="alipay" title="支付宝" note="CSV" run={() => open('import')} />
             </section>
           ) : (
             <>
@@ -839,7 +825,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
           )}
           <button className="ml-caption" type="button" onClick={() => open('privacy')}>
             <ShieldCheck size={15} />
-            账目仅保存在本机
+            账目与隐私
           </button>
         </>
       )}
@@ -873,7 +859,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
           {selected.length ? (
             <EntryList entries={selected} limit={limit} hidden={hidden} open={open} />
           ) : (
-            <p className="ml-muted">未找到记录，可更换月份或筛选条件。</p>
+            <p className="ml-muted">暂无记录</p>
           )}
           {selected.length > limit && (
             <button className="ml-link" onClick={() => setLimit(limit + 60)}>
@@ -886,9 +872,6 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
       {tab === '待核对' && (checking.length > 0 || !missing) && (
         <section className="ml-card">
           {title('待核对交易 · ' + checking.length + ' 笔')}
-          <p className="ml-muted">
-            转账、疑似重复和状态不明的记录需逐笔确认。确认后将更新交易所在月份。
-          </p>
           {checking.length ? (
             <EntryList entries={checking} limit={limit} hidden={hidden} open={open} />
           ) : (
@@ -919,7 +902,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
               name="bill"
               icon={FileSpreadsheet}
               title="导入账单"
-              note="微信支付与支付宝的对账文件"
+              note="微信 / 支付宝"
               run={() => open('import')}
             />
           </section>
@@ -929,14 +912,14 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
               name="backup"
               icon={ArrowUpFromLine}
               title="备份账本"
-              note="全部记录 · 明文 JSON，妥善保管"
+              note="明文 JSON"
               run={() => sendFile(false)}
             />
             <Action
               name="restore"
               icon={FolderOpen}
               title="从备份恢复"
-              note="兼容旧版月簿，确认后替换"
+              note="覆盖原账本"
               run={() => jsonFile.current?.click()}
             />
             <Action
@@ -950,14 +933,14 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
               name="privacy"
               icon={ShieldCheck}
               title="数据与统计"
-              note="计入口径、隐私与核对规则"
+              note="统计口径"
               run={() => open('privacy')}
             />
             <Action
               name="clear"
               icon={Trash2}
               title="清空账本"
-              note="删除月簿与通知暂存，停止采集"
+              note="不可撤销"
               danger
               run={() => open('clear')}
             />
@@ -973,13 +956,12 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
           )}
           {busy && (
             <p className="ml-muted" role="status">
-              正在本机处理…
+              处理中…
             </p>
           )}
 
           {(panel === 'add' || panel === 'edit') && (
             <form onSubmit={saveEditor}>
-              {supplement && <p className="ml-note">请根据支付凭证填写金额，核对商户、日期和类型。</p>}
               <div className="ml-pair">
                 <label>
                   类型
@@ -1052,9 +1034,6 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                 备注
                 <input name="note" maxLength={240} defaultValue={current?.note} placeholder="可选" />
               </label>
-              <p className="ml-muted">
-                请核对日期、金额与用途。“转账”只作往来记录，购买商品请选择“支出”。
-              </p>
               <button type="submit" className="ml-primary" disabled={busy}>
                 保存账目
               </button>
@@ -1085,14 +1064,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
               </dl>
               {current.pending && (
                 <>
-                  <p className="ml-note">
-                    {REASONS[current.pending]}。
-                    {current.pending === 'duplicate'
-                      ? '与已有记录相近。如为同一笔请合并，保留已有记录并合并交易标识。'
-                      : current.pending === 'status'
-                        ? '请核实原消费和退款是否均已入账，避免重复冲减。'
-                        : '转账购物可计入支出，个人往来可记为转账。'}
-                  </p>
+                  <p className="ml-note">{REASONS[current.pending]}</p>
                   {current.candidates?.map((key) => {
                     const r = rows.find((v) => v.id === key)
                     return r ? (
@@ -1154,7 +1126,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
           {panel === 'delete' && current && (
             <>
               <p className="ml-note">
-                将删除 {current.merchant} 的 {money(current.amountFen)} 记录。再次导入时可能重新添加。
+                {current.merchant} · {money(current.amountFen)}
               </p>
               <button
                 type="button"
@@ -1205,17 +1177,16 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                 <Badge name="wechat" />
                 <div>
                   <strong>微信支付</strong>
-                  <p>我 → 服务 → 钱包 → 账单。在常见问题等入口下载“用于个人对账”的明细。</p>
+                  <p>CSV / XLSX</p>
                 </div>
               </div>
               <div className="ml-guide">
                 <Badge name="alipay" />
                 <div>
                   <strong>支付宝</strong>
-                  <p>我的 → 账单。通过菜单里的交易流水证明或账单下载，选择个人对账。</p>
+                  <p>CSV</p>
                 </div>
               </div>
-              {help}
               <button
                 type="button"
                 className="ml-primary"
@@ -1225,7 +1196,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                 <FolderOpen size={17} />
                 选择本机文件
               </button>
-              <p className="ml-caption">单工作表 · 最大 12 MB · 三万行以内</p>
+              <p className="ml-caption">最大 12 MB</p>
             </>
           )}
           {panel === 'preview' && preview && plan && (
@@ -1270,11 +1241,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                   第 {e.line} 行 · {e.reason}
                 </p>
               ))}
-              {!!plan.changed && (
-                <p className="ml-alert">
-                  {plan.changed} 笔同号交易的金额或退款状态有变化。原记录保留，请手工核对。
-                </p>
-              )}
+              {!!plan.changed && <p className="ml-alert">{plan.changed} 笔有变化，保留原账。</p>}
               {plan.add.slice(0, 5).map((r) => (
                 <div className="ml-preview" key={r.id}>
                   <span>
@@ -1348,10 +1315,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                         (status.lastSource === 'wechat' ? '微信' : '支付宝') +
                         ' · ' +
                         lastReason
-                      : '开启后还没有识别到支付凭证。'}
-                  </p>
-                  <p>
-                    通知只显示“收到一条消息”时，无法判断是否付款。可检查微信的通知详情设置，也可以保留隐私设置，手动补记或导入账单。
+                      : '暂无通知'}
                   </p>
 
                   <button
@@ -1374,12 +1338,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
               )}
               {nativeLedger.available ? (
                 <>
-                  <p>
-                    系统通知使用权允许访问设备通知。月簿仅在本机识别微信和支付宝发来的明确支付提醒，忽略一般聊天和验证码，不上传或保存通知原文。消息形式的支付提醒须手动核对。
-                  </p>
-                  <p>
-                    只处理开启后收到的提醒，隐私模式、后台限制和文案变化都可能漏记。请定期导入账单核对。停用会清除未入账通知，已保存记录保留。系统访问权需要另行撤销。
-                  </p>
+                  <p>{status?.enabled ? '停用将清除暂存通知' : '需授权读取通知 · 仅识别微信和支付宝'}</p>
                   <button
                     type="button"
                     className={status?.enabled ? 'ml-soft ml-stop' : 'ml-primary'}
@@ -1422,10 +1381,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                 </>
               ) : (
                 <>
-                  <p>
-                    只有 Android 安装包可在用户授权后识别新到的支付通知。浏览器和 iPhone
-                    请导入个人账单，或手动记录。
-                  </p>
+                  <p>仅安卓安装版支持</p>
                   <button type="button" className="ml-primary" onClick={() => open('import')}>
                     导入账单
                   </button>
@@ -1436,8 +1392,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
           {panel === 'restore' && restoreData && (
             <>
               <p className="ml-note">
-                备份内 {restoreData.count} 笔记录将替换本机 {rows.length}{' '}
-                笔。为防止丢失，请先另存现有数据。
+                备份 {restoreData.count} 笔将替换原有 {rows.length} 笔。
               </p>
               <button
                 type="button"
@@ -1473,10 +1428,7 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
                 })
               }}
             >
-              <p className="ml-alert">
-                将删除本机 {rows.length}{' '}
-                笔账目和通知暂存，停止采集。无法撤销。已保存的备份需自行管理，系统通知权限需另行撤销。
-              </p>
+              <p className="ml-alert">永久清空 {rows.length} 笔和通知暂存，停止采集。</p>
               <label>
                 输入“清空”确认
                 <input name="confirm" autoComplete="off" required />
@@ -1488,15 +1440,9 @@ export function LedgerPage({ invoke, initialText }: LedgerPageProps) {
           )}
           {panel === 'privacy' && (
             <div className="ml-prose">
-              <p>
-                净支出为当月消费减去当月到账退款，退款可能使净额为负。分类和渠道按原始消费额统计。收入、转账和待核对不计入。
-              </p>
-              <p>
-                同一平台交易号或通知标识优先去重。跨来源同渠道同额且相差不超过五分钟时，先列入待核对。同额交易和缺单号记录偶有误判，请核对。
-              </p>
-              <p>
-                个人账单在本机解析和存储，没有支付平台账号绑定。账本不额外加锁。删除浏览器数据或卸载应用可能清除本机记录，请定期备份并保护明文文件。
-              </p>
+              <p>净支出 = 消费 − 退款</p>
+              <p>转账、待核对不计入</p>
+              <p>账本保存在此设备</p>
               <details>
                 <summary>Excel 解压组件许可</summary>
                 <pre>{license}</pre>

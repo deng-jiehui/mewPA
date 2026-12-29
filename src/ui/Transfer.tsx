@@ -60,8 +60,7 @@ export function Transfer({ v, change, toast }: Screen) {
             if (!busy) setSaving(false)
           }}
         >
-          <p>导出当前有效记忆和正在使用的习惯。记忆包为明文文件，请妥善保管。</p>
-          <p className="fine">不包含月簿、对话、历史版本、模型设置或密钥。账本请到月簿单独备份。</p>
+          <p>明文导出记忆和习惯</p>
           <button className="primary" disabled={busy} onClick={download}>
             确认导出
           </button>
@@ -72,9 +71,7 @@ export function Transfer({ v, change, toast }: Screen) {
           <p>
             新增 {plan.items.length} 条记忆、{plan.routines.length} 个试用习惯。
           </p>
-          <p className="fine">
-            已跳过 {plan.skipped} 项重复、冲突、过期或已关闭功能的数据。只导入你信任的文件。
-          </p>
+          {plan.skipped > 0 && <p className="fine">已跳过 {plan.skipped} 项</p>}
           {plan.items.map((n, i) => (
             <div key={i} className="note-body">
               · {n.text}

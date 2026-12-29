@@ -5,13 +5,12 @@ import type { Invitation } from '../core/relay'
 
 function explain(e: unknown) {
   if (e instanceof Error) {
-    if (['NotAllowedError', 'SecurityError'].includes(e.name))
-      return '没有相机权限。可在浏览器或系统设置中允许相机，也能从相册选取二维码。'
-    if (e.name === 'NotReadableError') return '相机可能正被占用，关闭其他相机应用后再试。'
-    if (e.name === 'NotFoundError') return '没有找到摄像头，请从相册选择配对码。'
+    if (['NotAllowedError', 'SecurityError'].includes(e.name)) return '请授权相机'
+    if (e.name === 'NotReadableError') return '相机被占用'
+    if (e.name === 'NotFoundError') return '相机不可用'
     if (e.name === 'Error' && /[\u3400-\u9fff]/u.test(e.message)) return e.message
   }
-  return '无法识别，请重试或粘贴配对链接。'
+  return '未识别配对码'
 }
 
 export function ScanPair({
@@ -38,7 +37,7 @@ export function ScanPair({
     const leave = () => {
       if (task.current) {
         stop()
-        setHint('扫描已停止，可点击重新打开。')
+        setHint('扫描已停止')
       }
     }
     const background = () => {
@@ -111,7 +110,7 @@ export function ScanPair({
       } catch (e) {
         if (signal.aborted) return
         if (e instanceof Error && e.message.includes('有效的 mewPA 配对码')) {
-          setHint('这不是 mewPA 配对码，请换一张。')
+          setHint('配对码无效')
         } else {
           fail(e)
           return
@@ -127,12 +126,12 @@ export function ScanPair({
         return
       }
       for (const track of stream.getTracks()) {
-        track.addEventListener('ended', () => fail(Error('相机已关闭，请重新扫码。')), { once: true })
+        track.addEventListener('ended', () => fail(Error('相机已关闭')), { once: true })
       }
       video.srcObject = stream
       await video.play()
       if (signal.aborted) return
-      setHint('将电脑上的配对码放进框内')
+      setHint('对准配对码')
       void scan()
     } catch (e) {
       fail(e)
@@ -193,7 +192,6 @@ export function ScanPair({
           if (file) void photo(file)
         }}
       />
-      <p className="fine scan-foot">仅在本机识别二维码，不上传照片或视频。</p>
     </div>
   )
 }

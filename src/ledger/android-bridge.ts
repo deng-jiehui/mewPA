@@ -96,7 +96,12 @@ async function call<T>(method: string, args: Record<string, unknown> = {}): Prom
         waiting.delete(id)
         reject(new Error('设备操作超时，请重试'))
       },
-      method === 'exportFile' || method === 'setEnabled' || method === 'dictate' ? 180000 : 8000,
+      method === 'exportFile' ||
+        method === 'setEnabled' ||
+        method === 'dictate' ||
+        method === 'checkWebUpdate'
+        ? 180000
+        : 8000,
     )
     waiting.set(id, { resolve: (v) => resolve(v as T), reject, timer })
     try {
@@ -140,4 +145,14 @@ export const nativeDevice = Object.freeze({
   openDraft: (fields: Record<string, unknown>) => call<boolean>('openDraft', fields),
   dictate: () => call<string>('dictate'),
   read: (text: string) => call<boolean>('readText', { text }),
+})
+
+type UpdateResponse = {
+  state: 'current' | 'ready' | 'checking' | 'failed' | 'native' | 'rolledBack' | 'unavailable'
+  version: string
+}
+export const nativeUpdates = Object.freeze({
+  mounted: (build: string) => call<UpdateResponse>('webMounted', { build }),
+  check: () => call<UpdateResponse>('checkWebUpdate'),
+  apply: () => call<boolean>('applyWebUpdate'),
 })

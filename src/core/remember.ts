@@ -63,14 +63,14 @@ async function protect(
 ): Promise<SavedDevice> {
   checkBase(session.endpoint)
   if (key.extractable) throw Error('本机密钥不可导出')
-  const box = await new EncryptJWT({ device: data.parse(session) })
+  const credential = new EncryptJWT({ device: data.parse(session) })
     .setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: stamp })
     .setIssuer(stamp)
     .setAudience(origin)
     .setJti(id)
     .setIssuedAt()
-    .setExpirationTime(Math.ceil(session.expiresAt / 1000))
-    .encrypt(key)
+  if (session.expiresAt !== null) credential.setExpirationTime(Math.ceil(session.expiresAt / 1000))
+  const box = await credential.encrypt(key)
   return { id, box, key }
 }
 
@@ -103,7 +103,7 @@ export async function reconnectDevice(
     issuer: stamp,
     audience: origin,
     typ: stamp,
-    requiredClaims: ['iat', 'exp', 'jti'],
+    requiredClaims: ['iat', 'jti'],
     keyManagementAlgorithms: ['dir'],
     contentEncryptionAlgorithms: ['A256GCM'],
     currentDate: new Date(now),
@@ -113,7 +113,11 @@ export async function reconnectDevice(
   })
   if (payload.jti !== id) throw Error('配对记录已更换')
   const details = data.parse(payload.device)
-  if (details.expiresAt <= now) throw new NetworkError(410, '临时服务已结束')
+  // 旧记录仍必须带有与服务一致的截止时间，不能把缺失或损坏的字段当作永久配对。
+  if (payload.exp !== (details.expiresAt === null ? undefined : Math.ceil(details.expiresAt / 1000)))
+    throw Error('配对期限不匹配')
+  if (details.expiresAt !== null && details.expiresAt <= now)
+    throw new NetworkError(410, '临时服务已结束')
   const endpoint = replacement ?? details.endpoint
   checkBase(endpoint)
   const relay: RelaySession = { ...details, endpoint, transport: phoneTransport(endpoint, key, fetcher) }

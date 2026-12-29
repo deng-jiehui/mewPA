@@ -11,9 +11,9 @@ const settings = {
   HOME: 'private-profile',
   OTHER_KEY: 'unrelated',
 }
-test('隧道子进程使用隔离环境，不继承模型和系统凭据，公开试用固定一天上限', () => {
+test('隧道子进程使用隔离环境，不继承模型和系统凭据，默认不设截止时间', () => {
   const opts = readSettings(settings, 100)
-  assert.equal(opts.expiresAt, 86400100)
+  assert.equal(opts.expiresAt, null)
   assert.equal(readSettings({ ...settings, MEWPA_TRIAL_UNTIL: '65000' }, 100).expiresAt, 65000)
   assert.throws(() => readSettings({ ...settings, MEWPA_TRIAL_UNTIL: '99' }, 100))
   assert.ok(!('chats' in opts || 'searches' in opts))
@@ -44,7 +44,8 @@ test('本机配对卡提供能识别的链接和图片，不含模型密钥或�
   assert.equal(parsePair(card.link)?.invite, invite)
   assert.equal(card.png.subarray(1, 4).toString(), 'PNG')
   assert.match(card.html, /data:image\/png;base64,/)
-  assert.match(card.html, /到期/)
+  assert.doesNotMatch(card.html, /到期|有效期|24 小时/)
+  assert.match(card.html, /手动关闭/)
   assert.match(card.html, /自动连接/)
   assert.doesNotMatch(card.html, /刷新后可再次扫码/)
   assert.doesNotMatch(card.html, /剩余|上限|额度|次搜索|次模型/)
@@ -54,6 +55,8 @@ test('本机配对卡提供能识别的链接和图片，不含模型密钥或�
 
 test('隧道连续断线也会保留本次授权并在到期前重试，退出只由用户或到期触发', async () => {
   const { retryDelay } = await import('../server/connection')
+  assert.equal(retryDelay(1, null, Date.now() + 400 * 86400000), 1500)
+  assert.equal(retryDelay(100, null), 60000)
   for (const failure of [1, 2, 6, 7, 50, 200]) {
     const delay = retryDelay(failure, 120000, 0)
     assert.ok(delay > 0 && delay <= 60000)

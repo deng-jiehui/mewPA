@@ -148,7 +148,7 @@ export function Empty({
 }: {
   icon: LucideIcon
   title: string
-  children: ReactNode
+  children?: ReactNode
 }) {
   return (
     <div className="empty">
@@ -156,7 +156,7 @@ export function Empty({
         <Icon size={29} strokeWidth={1.6} />
       </span>
       <b>{title}</b>
-      <p>{children}</p>
+      {children && <p>{children}</p>}
     </div>
   )
 }

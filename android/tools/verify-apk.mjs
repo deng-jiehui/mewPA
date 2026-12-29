@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { unzipSync } from 'fflate'
 
-const apk = process.env.MEWPA_APK || 'android/release/mewPA-1.7-debug.apk'
+const apk = process.env.MEWPA_APK || 'android/release/mewPA-1.8-debug.apk'
 const aapt = process.env.AAPT2
 test('已签名的 Android 安装包包含实际应用全部静态资源，仅申请预期权限', () => {
   assert.ok(existsSync(apk), '请先构建 APK')
@@ -21,7 +21,7 @@ test('已签名的 Android 安装包包含实际应用全部静态资源，仅�
   const badge = spawnSync(aapt, ['dump', 'badging', apk], { encoding: 'utf8' })
   assert.equal(badge.status, 0, badge.stderr)
   assert.match(badge.stdout, /package: name='cn\.mewpa\.mobile'/)
-  assert.match(badge.stdout, /versionCode='8' versionName='1\.7'/)
+  assert.match(badge.stdout, /versionCode='9' versionName='1\.8'/)
   assert.match(badge.stdout, /launchable-activity: name='cn\.mewpa\.mobile\.MainActivity'/)
   assert.match(badge.stdout, /uses-permission.*android\.permission\.INTERNET/)
   assert.match(badge.stdout, /uses-permission.*android\.permission\.CAMERA/)
@@ -43,6 +43,15 @@ test('已签名的 Android 安装包包含实际应用全部静态资源，仅�
   assert.match(manifest.stdout, /android:allowBackup\(.*?\)=false/)
   assert.match(manifest.stdout, /android:usesCleartextTraffic\(.*?\)=false/)
   assert.ok(items['assets/index.html'] && files.length > 3)
+  assert.deepEqual(
+    Buffer.from(items['res/raw/mewpa_update_key.txt']),
+    readFileSync('android/app/src/main/res/raw/mewpa_update_key.txt'),
+  )
+  assert.ok(items['assets/release.txt']?.length > 0)
+  assert.match(
+    Buffer.from(items['assets/index.html']).toString('utf8'),
+    /name="mewpa-build" content="[0-9a-f]{18}"/,
+  )
   assert.ok(items['assets/synsets.txt']?.length > 0)
   assert.ok(items['assets/pdf-cmaps.bin']?.length > 0)
   assert.ok(Object.keys(items).some((n) => /^assets\/assets\/pdf\.worker\.min-[\w-]+\.mjs$/.test(n)))

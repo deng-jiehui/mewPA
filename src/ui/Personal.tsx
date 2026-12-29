@@ -257,13 +257,6 @@ export function Memories({ v, change, toast }: Screen) {
       <div className="panel library-controls">
         <Toggle
           label="长期记忆"
-          hint={
-            v.settings.memory
-              ? semantic || wordNet
-                ? '只保存你确认的信息 · 本机语义检索'
-                : '只保存你确认的信息'
-              : '已暂停，原有记录已保留'
-          }
           checked={v.settings.memory}
           onChange={(on) =>
             void change((s) => {
@@ -273,7 +266,6 @@ export function Memories({ v, change, toast }: Screen) {
         />
         <Toggle
           label="从反馈中学习"
-          hint={v.settings.evolve ? '根据你的反馈调整回答方式' : '已暂停应用和学习回答偏好'}
           checked={v.settings.evolve}
           onChange={(on) =>
             void change((s) => {
@@ -287,7 +279,7 @@ export function Memories({ v, change, toast }: Screen) {
         <input
           type="search"
           aria-label="检索记忆与偏好"
-          placeholder="搜索信息、喜好或回答方式"
+          placeholder="搜索记忆"
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
         />
@@ -356,27 +348,8 @@ export function Memories({ v, change, toast }: Screen) {
           })}
         </div>
       ) : (
-        <Empty
-          icon={Bookmark}
-          title={keyword || filter !== 'all' ? '没有匹配的内容' : '你想让我记住什么？'}
-        >
-          {filter === 'history'
-            ? '被替换或回退的回答方式会在这里。'
-            : keyword || filter !== 'all'
-              ? '可以换个关键词，或在全部中查看。'
-              : '在对话里说“记住，我喜欢桂花茶”，或点新增设置偏好。'}
-        </Empty>
+        <Empty icon={Bookmark} title={keyword || filter !== 'all' ? '没有匹配项' : '暂无记忆'} />
       )}
-      <details className="panel guide learning-info">
-        <summary>
-          偏好怎样生效？
-          <ChevronRight size={16} />
-        </summary>
-        <p>
-          生活偏好与个人信息保存在手机上。回答偏好按场景试用，获得两次不同问题的有效认可后会转为常用。你可以暂停、回退或移除它们。
-        </p>
-        <p>这次提出的要求优先。配对电脑只使用选中的回答方式，不发送你的个人记忆。</p>
-      </details>
       {adding && (
         <Sheet title="新增记忆或偏好" onClose={() => setAdding(false)}>
           <button
@@ -385,9 +358,7 @@ export function Memories({ v, change, toast }: Screen) {
             onClick={() => beginNote('fact')}
           >
             <Bookmark />
-            <span>
-              添加记忆<small>个人信息、目标或需要记住的事</small>
-            </span>
+            <span>添加记忆</span>
             <ChevronRight />
           </button>
           <button
@@ -396,9 +367,7 @@ export function Memories({ v, change, toast }: Screen) {
             onClick={() => beginNote('preference')}
           >
             <Pin />
-            <span>
-              生活偏好<small>饮食、兴趣、喜好和忌口</small>
-            </span>
+            <span>生活偏好</span>
             <ChevronRight />
           </button>
           <button
@@ -410,9 +379,7 @@ export function Memories({ v, change, toast }: Screen) {
             }}
           >
             <Flower2 />
-            <span>
-              回答偏好<small>简短回答、分步骤说明或核对来源</small>
-            </span>
+            <span>回答偏好</span>
             <ChevronRight />
           </button>
         </Sheet>
@@ -425,7 +392,7 @@ export function Memories({ v, change, toast }: Screen) {
           <label className="form-line">
             内容
             <textarea
-              placeholder="例如，我喜欢喝无糖拿铁"
+              placeholder="记忆内容"
               value={text}
               maxLength={edit !== 'new' && edit.media?.kind === 'voice' ? 3000 : 320}
               onChange={(e) => setText(e.target.value)}
@@ -464,7 +431,7 @@ export function Memories({ v, change, toast }: Screen) {
           </span>
           {remove ? (
             <>
-              <p className="fine">确认删除全部版本和引用它的相关对话片段？此操作无法撤销。</p>
+              <p className="fine">删除全部版本和引用？不可撤销。</p>
               <button
                 className="primary danger"
                 onClick={async () => {
@@ -602,7 +569,7 @@ export function Memories({ v, change, toast }: Screen) {
             {topics[focus.topic]} · {stages[focus.stage]}
           </p>
           <p className="fine">
-            {habits[focus.rule].guide} {when(focus.created)} 开始，来源为
+            {when(focus.created)} ·
             {focus.evidence[0] === 'import'
               ? '记忆包'
               : focus.evidence[0] === 'manual'

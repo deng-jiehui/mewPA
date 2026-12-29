@@ -29,7 +29,7 @@ export function validateModel(settings: Settings) {
   if (!settings.model.trim() || settings.model.length > 120) throw Error('请填写模型名称')
   return trustedEndpoint(settings.endpoint)
 }
-async function complete(settings: Settings, session: Wire, messages: Message[]) {
+export async function complete(settings: Settings, session: Wire, messages: Message[]) {
   const base = validateModel(settings)
   const url = base.endsWith('/chat/completions') ? base : base + '/chat/completions'
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }

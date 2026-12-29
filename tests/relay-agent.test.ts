@@ -8,11 +8,9 @@ const endpoint = 'https://local-demo.trycloudflare.com/v1'
 const token = 'mew_s1_' + 'x'.repeat(43)
 const connection = { model: 'test-1', expiresAt: Date.now() + 60000 }
 const relay = { endpoint, token, ...connection, since: Date.now() }
-const ledger = async () => null
 const fixture = () => {
   const requests: { url: string; body: any; authorization: string | null }[] = []
   const session: Session = {
-    ledger,
     relay: { ...relay, transport: (url, init) => session.fetcher!(url, init) },
     chat: 'A',
     modelKey: 'direct-secret',
@@ -119,12 +117,12 @@ test('配对链接和令牌误粘贴到聊天时不会联网或留在历史', as
   }
 })
 
-test('配对不改变本机模式、月簿和记忆写入的本地边界', async () => {
+test('配对不绕过禁止联网、查账授权或记忆写入的边界', async () => {
   const v = fresh(),
     { session, requests } = fixture()
   await runAgent(v, '我的账本', session)
   await runAgent(v, '记住，我住在杭州', session)
-  await runAgent(v, '写一句祝福', { ...session, mode: 'local' })
+  await runAgent(v, '不要联网，写一句祝福', session)
   await runAgent(v, '我的住址是什么', { ...session, mode: 'web' })
   assert.equal(requests.length, 0)
 })
@@ -134,7 +132,6 @@ test('授权失效或上游拒绝请求不会自动切到其他服务', async ()
     calls: string[] = []
   for (const status of [401, 429]) {
     const result = await runAgent(v, '西湖公园', {
-      ledger,
       mode: 'web',
       relay: {
         ...relay,

@@ -19,8 +19,6 @@ test('加号菜单支持独立的文件多选入口，已选图片时不能混�
         fileSlots: 3,
         remaining,
         receipt: false,
-        local: false,
-        canSee: false,
         voice: false,
         toast: noop,
       }),

@@ -77,7 +77,7 @@ export function DeviceEditor({
       validateAction(d)
       if (d.kind === 'calendar' && (!native || download)) {
         await saveDocument('mewPA-' + d.date + '.ics', createCalendar(d), 'text/calendar')
-        toast('请在日历应用中打开导出的文件，确认添加。')
+        toast('已导出日程')
       } else if (native) {
         await nativeDevice.openDraft(
           d.kind === 'calendar'
@@ -86,7 +86,7 @@ export function DeviceEditor({
               ? { ...d, to: d.to.replace(/[- ()]/g, '') }
               : { ...d },
         )
-        toast(d.kind === 'map' ? '请在地图中确认路线。' : '请在系统应用中完成确认。')
+        toast(d.kind === 'map' ? '已打开地图' : '请确认草稿')
       } else if (d.kind === 'map') {
         window.open(draftLink(d), '_blank', 'noopener,noreferrer')
         toast('请在地图中核对目的地。')
@@ -158,11 +158,6 @@ export function DeviceEditor({
                 onChange={(e) => patch({ location: e.target.value })}
               />
             </label>
-            <p className="fine">
-              {native
-                ? '打开日历编辑页后请设置提醒并保存。'
-                : '使用本地时间。打开 .ics 文件导入日历，文件含提前 10 分钟的提醒，实际提醒以系统设置为准。'}
-            </p>
           </>
         )}
         {d.kind === 'map' && (
@@ -191,7 +186,6 @@ export function DeviceEditor({
                 <option value="google">Google 地图 · 驾车路线</option>
               </select>
             </label>
-            <p className="fine">只在点下按钮后把目的地交给地图，路线起点和导航由地图应用确认。</p>
           </>
         )}
         {(d.kind === 'mail' || d.kind === 'sms') && (
@@ -223,11 +217,10 @@ export function DeviceEditor({
               <textarea
                 value={d.body}
                 maxLength={3000}
-                placeholder="在这里编辑草稿"
+                placeholder="正文"
                 onChange={(e) => patch({ body: e.target.value })}
               />
             </label>
-            <p className="fine">只准备草稿，不会自动发送。部分应用不会填入正文，可先复制。</p>
             <button
               type="button"
               className="soft-btn"

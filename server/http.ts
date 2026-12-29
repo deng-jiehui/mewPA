@@ -2,7 +2,7 @@ import Fastify, { type FastifyReply } from 'fastify'
 
 interface Policy {
   origins: string[]
-  expiresAt: number
+  expiresAt: number | null
   now?: () => number
 }
 export const fail = (reply: FastifyReply, status: number) => reply.code(status).send({ error: status })
@@ -52,7 +52,7 @@ export function buildAPI(
         .send()
     }
     if (req.method !== 'POST') return fail(reply, 405)
-    if (now() >= expiresAt) return fail(reply, 410)
+    if (expiresAt !== null && now() >= expiresAt) return fail(reply, 410)
     if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json')
       return fail(reply, 415)
   })

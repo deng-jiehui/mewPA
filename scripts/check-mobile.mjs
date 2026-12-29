@@ -33,8 +33,24 @@ try {
   })
   const failures = []
   let coreReady = false
+  const mockModel = 'https://model.example/v1'
+  const calls = []
+  let modelAnswer = ''
   await context.route('**/*', (route) => {
     const url = route.request().url()
+    if (url === mockModel + '/chat/completions') {
+      const headers = {
+        'access-control-allow-origin': new URL(origin).origin,
+        'access-control-allow-headers': 'content-type',
+        'access-control-allow-methods': 'POST',
+      }
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      calls.push(route.request().postDataJSON().messages)
+      return route.fulfill({
+        headers,
+        json: { choices: [{ message: { content: modelAnswer }, finish_reason: 'stop' }] },
+      })
+    }
     const asset = url.startsWith(origin) && files.get(url.slice(origin.length) || 'index.html')
     if (!asset) {
       failures.push('未授权的请求或文件缺失')
@@ -71,6 +87,7 @@ try {
     },
   ]
   if (!profile) {
+    Object.assign(vault.settings, { useModel: true, endpoint: mockModel, model: 'demo' })
     for (const t of vault.chats[0].turns.slice(0, 9)) t.trace.queries = [t.question]
   }
   await page.goto(origin)
@@ -150,7 +167,7 @@ try {
       samples[name] = results
     }
     await group('添加与操作', button('添加与操作'), '.tool-grid button[aria-label="文件"]')
-    await group('回答方式', page.locator('.compose-actions .mode'), '.mode-row')
+    await group('回答方式', page.locator('.mode'), '.mode-row')
     await tap('月簿')
     await button('记一笔').waitFor()
     await page.waitForTimeout(500)
@@ -195,9 +212,16 @@ try {
     await button('文件').waitFor()
     assert.ok(await page.evaluate(() => window.pressed), '按下同一帧应有视觉反馈')
     await tap('关闭')
-    await page.locator('.compose-actions .mode').tap()
+    await page.locator('.mode').tap()
+    assert.equal(await page.locator('.mode-row').count(), 3)
+    assert.doesNotMatch(await modal.innerText(), /仅本机|优先核对多个来源/)
     await page.locator('.mode-row').last().tap()
-    assert.equal(await page.locator('.compose-actions .mode').innerText(), '仅本机')
+    assert.equal(await page.locator('.mode').innerText(), '深搜')
+    assert.equal(await page.locator('.chat-log .actions').count(), 1)
+    const previous = turns.nth(118)
+    await previous.getByRole('button', { name: '回答操作' }).tap()
+    await previous.getByRole('button', { name: '复制回答' }).waitFor()
+    await previous.getByRole('button', { name: '回答操作' }).tap()
     await tap('反馈与调整回答习惯')
     await tap('有帮助')
     await page.getByText('已认可', { exact: true }).waitFor()
@@ -228,7 +252,73 @@ try {
             [...el.querySelectorAll('button')].every((b) => b.offsetHeight >= 44 && b.offsetWidth >= 44),
         )
       assert.ok(fits, '输入栏按钮挤压或溢出，宽度 ' + width)
+      const bounds = await page.evaluate(() => {
+        const bar = document.querySelector('.bar')
+        const nav = document.querySelector('nav')
+        const targets = [...document.querySelectorAll('.bar button,nav button,.actions button')]
+        const log = document.querySelector('.chat-log')
+        return (
+          bar.scrollWidth <= bar.clientWidth + 1 &&
+          log.clientHeight >= innerHeight * (innerHeight <= 600 ? 0.65 : 0.75) &&
+          nav.offsetHeight <= 48 &&
+          nav.querySelectorAll('button').length === 4 &&
+          nav.querySelectorAll('button span').length === 1 &&
+          targets.every((el) => el.offsetWidth >= 44 && el.offsetHeight >= 44)
+        )
+      })
+      assert.ok(bounds, '导航、聊天可见区域或点击范围异常，宽度 ' + width)
     }
+    await tap('新对话')
+    const input = page.getByRole('textbox', { name: '消息' })
+    const send = async (text) => {
+      await input.fill(text)
+      await tap('发送')
+    }
+    await send('记一笔蓝桥咖啡 19.36 元')
+    await tap('确认记账')
+    await page
+      .getByText(/已记入月簿/)
+      .first()
+      .waitFor()
+    assert.equal(calls.length, 0)
+    await page.locator('.mode').tap()
+    await page.locator('.mode-row').last().tap()
+    modelAnswer = JSON.stringify({ action: 'reply', text: '只会看到你确认的部分。' })
+    await send('我现在的月簿你能看到吗')
+    await page.getByText('只会看到你确认的部分。', { exact: true }).waitFor()
+    assert.equal(calls.length, 1)
+    assert.doesNotMatch(await turns.last().innerText(), /本机处理|19\.36|净支出|模型回答/)
+    assert.equal(await modal.count(), 0)
+    const day = await page.evaluate(() => {
+      const n = new Date()
+      return [n.getFullYear(), n.getMonth() + 1, n.getDate()]
+        .map((v) => String(v).padStart(2, '0'))
+        .join('-')
+    })
+    modelAnswer = JSON.stringify({ action: 'query', from: day, to: day, group: 'total', metric: 'net' })
+    const question = '今天的净支出是多少？'
+    await send(question)
+    await button('确认发送').waitFor()
+    const preview = await page.locator('.ledger-preview').innerText()
+    assert.match(preview, /19\.36/)
+    assert.equal(calls.length, 2)
+    await tap('取消')
+    await page.waitForFunction((q) => document.querySelector('.composer textarea').value === q, question)
+    assert.equal(calls.length, 2)
+    await tap('发送')
+    await button('确认发送').waitFor()
+    assert.equal(calls.length, 3)
+    assert.doesNotMatch(JSON.stringify(calls), /19\.36|蓝桥咖啡/)
+    modelAnswer = '净支出 19.36 元。'
+    await tap('确认发送')
+    await page.getByText(modelAnswer, { exact: true }).waitFor()
+    assert.equal(calls.length, 4)
+    assert.equal(calls[3][1].content, preview)
+    assert.doesNotMatch(JSON.stringify(calls), /蓝桥咖啡/)
+    await page.locator('.mode').tap()
+    await page.locator('.temporary').tap()
+    await page.locator('.chat-log .welcome').waitFor()
+    assert.match(await page.locator('.mode').getAttribute('aria-label'), /临时/)
     await page.setViewportSize({ width: 320, height: 568 })
     await page.evaluate(() => document.documentElement.style.setProperty('--safe-top', '48px'))
     await tap('记忆')
@@ -264,7 +354,7 @@ try {
   }
   assert.deepEqual(failures, [])
   if (!profile)
-    console.log(engine.name(), '通过长对话、切页、检索历史、反馈、触控范围、减少动效与小屏表单检查')
+    console.log(engine.name(), '通过长对话、紧凑导航、临时对话、月簿授权、检索历史、反馈和键盘检查')
 } finally {
   await browser.close()
 }

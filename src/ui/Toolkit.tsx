@@ -34,8 +34,6 @@ interface Props {
   fileSlots: number
   remaining: number
   receipt: boolean
-  local: boolean
-  canSee: boolean
   voice: boolean
   toast: Toast
 }
@@ -51,8 +49,6 @@ export function Toolkit({
   fileSlots,
   addFiles,
   receipt,
-  local,
-  canSee,
   voice,
   toast,
 }: Props) {
@@ -156,7 +152,7 @@ export function Toolkit({
           <FileText />
           文件
         </button>
-        <button disabled={working || !voice || local} onClick={() => sound.current?.click()}>
+        <button disabled={working || !voice} onClick={() => sound.current?.click()}>
           <FileAudio2 />
           音频
         </button>
@@ -175,24 +171,11 @@ export function Toolkit({
           {fileError}
         </div>
       )}
-      <p className="fine tool-description">
-        {working && !progress
-          ? '正在本机处理图片…'
-          : remaining !== imageCount
-            ? '文件与图片请分开发送。'
-            : fileSlots === 0
-              ? '本轮已添加 3 份文件。移除后可以更换。'
-              : 'PDF、Office 或文本，最多 3 份，每份 12 MB 以内。'}
-        {local
-          ? '仅本机模式可以预览，不能发送附件。'
-          : hasFiles
-            ? '文件与图片请分开发送。'
-            : !canSee
-              ? '识图需要支持图片的模型。'
-              : !voice
-                ? '转写音频需配对电脑。'
-                : ''}
-      </p>
+      {working && !progress && (
+        <div className="file-progress" role="status" aria-label="处理中">
+          <LoaderCircle size={18} />
+        </div>
+      )}
       <button
         className="tool-receipt"
         aria-label="小票记账"
@@ -204,7 +187,6 @@ export function Toolkit({
         </span>
         <div>
           <b>小票记账</b>
-          <small>拍好小票后选图，核对后再入账</small>
         </div>
         <ChevronRight size={17} />
       </button>
@@ -227,7 +209,6 @@ export function Toolkit({
           邮件
         </button>
       </div>
-      <p className="fine tool-description">草稿由你核对，在系统应用中确认。</p>
       <div className="tool-more">
         <button disabled={working} className="soft-btn" onClick={enter}>
           <Wallet size={17} />
@@ -330,7 +311,7 @@ export function Photo({
       })
       .catch(() => {
         if (!request.signal.aborted) {
-          setError('相机未获授权或不可用，请检查权限或改选图片。')
+          setError('相机不可用')
           stop()
         }
       })
@@ -354,7 +335,6 @@ export function Photo({
   }
   return (
     <Sheet title="拍照" onClose={close}>
-      {!error && <p className="fine">拍摄后先预览，点击发送才会交给模型。</p>}
       {error && (
         <p className="notice" role="alert">
           {error}

@@ -1,4 +1,10 @@
 import test from 'node:test'
+import {
+  ledgerSnapshot,
+  ledgerQuestion,
+  parseLedgerReply,
+  type LedgerQuery,
+} from '../src/actions/ledgerQuery'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import * as m from '../src/ledger/engine.ts'
@@ -78,10 +84,9 @@ test('旧月簿备份可恢复，替换仍需校验版本', async () => {
   assert.deepEqual(view.rows, [item])
 })
 
-test('本地自然语言按月份、渠道、分类查询，退款冲减，待核对不计入，写请求只提示确认', async () => {
+test('只读查询按月份、渠道和分类生成快照，退款冲减，待核对不计入', async () => {
   const engine = new m.LedgerEngine(),
-    user = id(),
-    now = new Date(2026, 3, 11)
+    user = id()
   await engine.handle(user, 'commit', {
     expected: 0,
     put: [
@@ -93,13 +98,24 @@ test('本地自然语言按月份、渠道、分类查询，退款冲减，待�
       data({ occurredAt: '2026-03-20 01:02:03', amountFen: 981 }),
     ],
   })
-  assert.match((await engine.answer(user, '本月花了多少钱？', now)) || '', /9\.65/)
-  assert.match((await engine.answer(user, '上月微信支出', now)) || '', /9\.81/)
-  assert.match((await engine.answer(user, '2026年4月餐饮支出多少', now)) || '', /6\.55/)
-  assert.match((await engine.answer(user, '这个月支付宝交通花了多少', now)) || '', /3\.10/)
-  assert.match((await engine.answer(user, '帮我记一笔午餐 20 元', now)) || '', /确认/)
-  assert.equal(await engine.answer(user, '帮我写一份月度工作总结', now), null)
-  assert.equal(await engine.answer(user, '支付宝小程序开发需要多少钱', now), null)
+  const { rows } = (await engine.handle(user, 'read', {})) as LedgerState
+  const scope: LedgerQuery = {
+    action: 'query',
+    from: '2026-04-01',
+    to: '2026-04-30',
+    metric: 'net',
+    group: 'total',
+  }
+  assert.match(ledgerSnapshot(rows, scope), /9\.65/)
+  assert.match(
+    ledgerSnapshot(rows, { ...scope, from: '2026-03-01', to: '2026-03-31', source: 'wechat' }),
+    /9\.81/,
+  )
+  assert.match(ledgerSnapshot(rows, { ...scope, category: '餐饮' }), /6\.55/)
+  assert.match(ledgerSnapshot(rows, { ...scope, source: 'alipay', category: '交通' }), /3\.10/)
+  assert.ok(m.isLedgerAction('帮我记一笔午餐 20 元'))
+  assert.equal(ledgerQuestion('帮我写一份月度工作总结'), false)
+  assert.equal(ledgerQuestion('支付宝小程序开发需要多少钱'), false)
   assert.equal(((await engine.handle(user, 'read', {})) as LedgerState).rows.length, 6)
 })
 
@@ -114,10 +130,8 @@ test('不同页面同时提交同一版本时，只能有一个生效', async ()
   assert.equal(((await a.handle(user, 'read', {})) as LedgerState).rows.length, 1)
 })
 
-test('普通日程和技术请求不被记账查询拦截，多渠道或日期跨度不凭空生成合计', async () => {
-  const engine = new m.LedgerEngine(),
-    user = id(),
-    now = new Date(2026, 0, 8)
+test('公共话题不会申请月簿数据，跨月和渠道对比仍能进入查询流程', () => {
+  const now = new Date(2026, 0, 8)
   for (const text of [
     '帮我记下明天开会',
     '帮我记录下午的提醒',
@@ -126,11 +140,11 @@ test('普通日程和技术请求不被记账查询拦截，多渠道或日期�
     '我的待办有哪些',
     '写篇文章介绍费用支出管理',
   ]) {
-    assert.equal(await engine.answer(user, text, now), null, text)
+    assert.equal(ledgerQuestion(text), false, text)
   }
   assert.equal(m.monthOf('上个月', now), '2025-12')
-  assert.match((await engine.answer(user, '上个月和这个月分别支出多少', now)) || '', /一个月/)
-  assert.match((await engine.answer(user, '微信和支付宝各花了多少', now)) || '', /渠道|分别/)
+  assert.ok(ledgerQuestion('上个月和这个月分别支出多少'))
+  assert.ok(ledgerQuestion('微信和支付宝各花了多少'))
 })
 test('预填识别消费日期和金额，不从日期里误读金额', () => {
   const today = new Date(2026, 0, 1)
@@ -143,9 +157,9 @@ test('预填识别消费日期和金额，不从日期里误读金额', () => {
 })
 
 test('分类、渠道、具体日期和记账预填不会混入日期数字', async () => {
+  const now = new Date(2026, 0, 15)
   const engine = new m.LedgerEngine(),
-    user = id(),
-    now = new Date(2026, 0, 15)
+    user = id()
   await engine.handle(user, 'commit', {
     expected: 0,
     put: [
@@ -158,15 +172,25 @@ test('分类、渠道、具体日期和记账预填不会混入日期数字', as
       }),
     ],
   })
-  assert.match((await engine.answer(user, '这个月的钱花在哪儿了', now)) || '', /餐饮.*12\.00/)
+  const { rows } = (await engine.handle(user, 'read', {})) as LedgerState
+  const query: LedgerQuery = {
+    action: 'query',
+    from: '2026-01-01',
+    to: '2026-01-31',
+    metric: 'expense',
+    group: 'category',
+  }
+  assert.match(ledgerSnapshot(rows, query), /餐饮.*12\.00/)
   assert.match(
-    (await engine.answer(user, '本月消费按渠道统计', now)) || '',
-    /微信支付.*12\.00.*支付宝.*8\.00/,
+    ledgerSnapshot(rows, { ...query, group: 'channel' }),
+    /微信支付.*12\.00[\s\S]*支付宝.*8\.00/,
   )
-  assert.match((await engine.answer(user, '本月餐饮占比', now)) || '', /60(\.0)?%/)
-  assert.match((await engine.answer(user, '2026 年 1 月 1 日支出多少', now)) || '', /12\.00/)
-  assert.match((await engine.answer(user, '1月32日支出多少', now)) || '', /日期|有效/)
-  assert.equal(await engine.answer(user, '2025 年全国财政支出情况', now), null)
+  assert.match(ledgerSnapshot(rows, { ...query, category: '餐饮', metric: 'share' }), /60\.0%/)
+  assert.match(ledgerSnapshot(rows, { ...query, to: '2026-01-01' }), /12\.00/)
+  assert.throws(() =>
+    parseLedgerReply(JSON.stringify({ ...query, to: '2026-01-32' }), '1月32日支出多少'),
+  )
+  assert.equal(ledgerQuestion('2025 年全国财政支出情况'), false)
   assert.equal(m.initialDraft('记一笔 午餐 25.80', now).amount, '25.80')
   assert.equal(m.initialDraft('记一笔 饮料 10元，甜点20元', now).amount, '')
   assert.equal(m.initialDraft('记账 2026-04-15 饮料 8.999元', now).amount, '')

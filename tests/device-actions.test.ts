@@ -101,7 +101,6 @@ test('设备操作优先本机处理，搜索、模型和历史记录均不接�
   ]) {
     const result = await runAgent(v, text, {
       mode: 'web',
-      ledger: async () => null,
       fetcher: async (url) => {
         requests.push(String(url))
         return Response.json({})

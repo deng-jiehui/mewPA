@@ -219,18 +219,22 @@ export function useConnection(paused: boolean, toast: Toast) {
     }
   }, [paused, check, cancel, update])
   useEffect(() => {
-    if (!state.relay) return
-    const delay = state.relay.expiresAt - Date.now()
-    const clock = window.setTimeout(
-      () => {
-        if (current.current.relay !== state.relay) return
-        const old = known.current
-        if (old) void import('../core/remember').then((m) => m.removeDevice(old.id)).catch(() => {})
-        known.current = undefined
-        update({ ...idle, phase: 'expired' })
-      },
-      Math.max(0, Math.min(delay, 2147483000)),
-    )
+    const deadline = state.relay?.expiresAt
+    if (deadline == null) return
+    let clock: number
+    const expire = () => {
+      if (current.current.relay !== state.relay) return
+      const remaining = deadline - Date.now()
+      if (remaining > 0) {
+        clock = window.setTimeout(expire, Math.min(remaining, 2147483000))
+        return
+      }
+      const old = known.current
+      if (old) void import('../core/remember').then((m) => m.removeDevice(old.id)).catch(() => {})
+      known.current = undefined
+      update({ ...idle, phase: 'expired' })
+    }
+    expire()
     return () => clearTimeout(clock)
   }, [state.relay, update])
   return { ...state, check, forget, accept }

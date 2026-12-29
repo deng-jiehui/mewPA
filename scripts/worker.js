@@ -4,6 +4,17 @@ const prefix = 'mewpa:' + root + ':'
 const key = prefix + VERSION
 const assets = FILES.map((p) => new URL(p, root).href)
 const previousModules = 'mewpa-modules:' + root
+function reportVersion(client) {
+  if (client?.url?.startsWith(root) && typeof client.postMessage === 'function')
+    client.postMessage({
+      type: 'mew-version',
+      build: VERSION,
+      version: typeof RELEASE === 'string' ? RELEASE : '',
+    })
+}
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'mew-version') reportVersion(event.source)
+})
 function modulePath(url) {
   return (
     url.startsWith(root) &&
@@ -26,7 +37,17 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(key)
-      .then((cache) => cache.addAll(assets.map((url) => new Request(url, { cache: 'reload' }))))
+      .then((cache) =>
+        cache.addAll(
+          assets.map(
+            (url) =>
+              new Request(url, {
+                cache: 'reload',
+                integrity: typeof INTEGRITY === 'undefined' ? '' : INTEGRITY[url.slice(root.length)],
+              }),
+          ),
+        ),
+      )
       .then(() => self.skipWaiting()),
   )
 })
@@ -48,6 +69,7 @@ self.addEventListener('activate', (event) => {
       }
       await Promise.all(old.map((k) => caches.delete(k)))
       await self.clients.claim()
+      for (const page of await self.clients.matchAll({ type: 'window' })) reportVersion(page)
       if (!old.length) return
       // 旧版首页不能识别配对链接。仅更新该页面，避免刷新其他标签中的草稿。
       const tabs = await self.clients.matchAll({ type: 'window' })

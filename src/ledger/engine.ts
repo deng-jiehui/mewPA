@@ -1,14 +1,12 @@
 import {
   CATEGORIES,
   LIMIT,
-  SOURCES,
   clean,
   fromNotification,
   localStamp,
   nowLocal,
   planBatch,
   restore,
-  summarize,
   validateEntry,
 } from './ledger'
 import type { Entry, LedgerState, Source } from './ledger'
@@ -94,8 +92,6 @@ function checkVersion(value: unknown): number {
 
 const writePrompt =
   /记(?:个账|笔|账|一笔)|记下.{0,14}(?:元|块|支出|消费|花费|退款)|补记|新增.{0,8}(?:账目|开销|支出|消费)|(?:添加|录入|登记|记录|删除|修改|清空|取消|撤销|编辑|更正|导入|恢复|导出).{0,16}(?:账|支出|消费|明细|花费|退款|元|块|转账)|(?:付了|花了|转了|支付了)\s*[￥¥]?\d+(?:\.\d{1,2})?\s*(?:元|块)/
-const scopePrompt =
-  /(?:支出|花了多少|花费|我花|账单|月簿|开销|花销|消费了|消费[总共明记情分多统按]|退款[金多总]|花多少钱|用了多少钱|花在哪|花到哪|支出占比)/
 const channels: Array<[RegExp, Source]> = [
   [/微信|零钱/, 'wechat'],
   [/支付宝|余额宝/, 'alipay'],
@@ -312,89 +308,5 @@ export class LedgerEngine {
       await stopAndClear()
       await transact(profileId, () => [])
     })
-  }
-
-  async answer(profileId: string, text: string, now: Date): Promise<string | null> {
-    checkProfile(profileId)
-    const q = text.trim()
-    if (!q || q.length > 240 || /写(?:一|篇)|开发|插件|编程|写代码|做一款|设计一款/.test(q)) return null
-    if (isLedgerAction(q)) return '请在月簿中核对金额、日期和用途并确认。当前没有修改任何账目。'
-    if (/财政|全国|全市|政府|人均|行业报告|写一份/.test(q)) return null
-    if (!scopePrompt.test(q) && !(categoryOf(q) && /占比|明细|多少钱/.test(q))) return null
-    if ((q.match(/(?:本|上个?|下个?|这个|\d{1,2})月/g) || []).length > 1)
-      return '请一次选择一个月查询，便于准确对账。'
-    if (channels.filter(([r]) => r.test(q)).length > 1)
-      return '请分别查询不同渠道，或说“本月消费按渠道统计”。'
-    if (/去年|前年|本周|上周|近.{1,3}天|天内|季度|全年|总资产|余额|工资|收入/.test(q))
-      return '月簿目前按月统计净支出。可以问“上月微信餐饮花了多少”。'
-    const source = sourceOf(q),
-      category = categoryOf(q)
-    let month
-    try {
-      month = monthOf(q, now)
-    } catch {
-      return '请用有效的年月查询，例如“2026 年 3 月支出”。'
-    }
-    const entries = (await transact(profileId)).rows
-    const rows = entries.filter(
-      (r) => (!source || r.source === source) && (!category || category === r.category),
-    )
-    let day = /今[天日]|昨[天日]/.test(q)
-      ? nowLocal(
-          new Date(now.getFullYear(), now.getMonth(), now.getDate() - (/昨/.test(q) ? 1 : 0)),
-        ).slice(0, 10)
-      : ''
-    const date = q.match(/(?:月\s*|(?:\d{4})[-/]\d{1,2}[-/])(\d{1,2})(?:\s*[日号]|\b)/)
-    if (date) {
-      try {
-        day = localStamp(month + '-' + date[1]).slice(0, 10)
-      } catch {
-        return '请输入有效的账单日期。'
-      }
-    }
-    if (day) month = day.slice(0, 7)
-    const report = summarize(
-      rows.filter((r) => !day || r.occurredAt.slice(0, 10) === day),
-      month,
-    )
-    const money = (c: number) => (c / 100).toFixed(2) + ' 元'
-    const about = [day || month, source ? SOURCES[source] : '', category || ''].filter(Boolean).join(' ')
-    const all =
-      category && /占比/.test(q)
-        ? summarize(
-            entries.filter(
-              (r) => (!source || r.source === source) && (!day || r.occurredAt.startsWith(day)),
-            ),
-            month,
-          ).gross
-        : 0
-    const extra = report.pending ? '另有 ' + report.pending + ' 笔待核对，暂未计入。' : ''
-    if (!report.count && !report.refunds) return about + ' 暂无已确认的消费或退款记录。' + extra
-    const overview =
-      about +
-      ' 净支出 ' +
-      money(report.net) +
-      '。共 ' +
-      report.count +
-      ' 笔支出，合计 ' +
-      money(report.gross) +
-      '，退款 ' +
-      money(report.refunds) +
-      '。'
-    const byChannel = Object.entries(report.channels)
-      .sort((a, b) => b[1] - a[1])
-      .map(([key, n]) => SOURCES[key as Source] + ' ' + money(n))
-    const byCategory = report.categories.map((r) => r.category + ' ' + money(r.amount))
-    const details = /分类|类别|花在哪|占比|最多/.test(q)
-      ? byCategory
-      : /渠道|平台|支付方式/.test(q)
-        ? byChannel
-        : []
-    return (
-      overview +
-      (all ? '占同期消费原额的 ' + ((report.gross * 100) / all).toFixed(1) + '%。' : '') +
-      (details.length ? '按消费原额，' + details.join('，') + '。' : '') +
-      extra
-    )
   }
 }

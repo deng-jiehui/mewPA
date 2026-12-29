@@ -19,7 +19,6 @@ function scenario() {
   const session: Session = {
     chat: 'a',
     now: 1704103200000,
-    ledger: async () => null,
     fetcher: async (_url, init) => {
       const payload = JSON.parse(String(init?.body))
       inputs.push(payload.messages)

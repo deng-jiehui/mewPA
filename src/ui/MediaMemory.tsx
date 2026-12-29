@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BookmarkPlus, CheckCircle2, Image as Photo, FileText, Mic } from 'lucide-react'
+import { BookmarkPlus, CheckCircle2 } from 'lucide-react'
 import { canKeep, confirmMedia, mediaDraft, mediaNames, thumbnail } from '../core/mediaMemory'
 import { Sheet, type Screen } from './kit'
 import type { Turn } from '../core/state'
@@ -29,7 +29,6 @@ export function MediaMemory({
   const image = turn.modality === 'image' && !!turn.pictures?.length
   const voice = turn.modality === 'voice'
   const max = voice ? 3000 : 320
-  const Icon = image ? Photo : voice ? Mic : FileText
   async function save() {
     if (saving || !text.trim()) return
     setSaving(true)
@@ -45,7 +44,7 @@ export function MediaMemory({
         toast('已保存到本机记忆')
       }
     } catch {
-      setError('缩略图生成失败，请取消保留缩略图后重试。')
+      setError('缩略图生成失败')
     } finally {
       setSaving(false)
     }
@@ -73,14 +72,6 @@ export function MediaMemory({
           }}
         >
           <div className="media-review">
-            <p className="fine">
-              <Icon size={17} />
-              {image
-                ? '保留核对后的摘要和所选缩略图，原图不会写入记忆。'
-                : voice
-                  ? '只保留你确认的转写文字，不保存录音。'
-                  : '只保留你确认的文字摘要，不保存文件原件。'}
-            </p>
             {image && (
               <>
                 <div className="memo-gallery">
@@ -112,9 +103,6 @@ export function MediaMemory({
             <small className="memo-counter">
               {text.length} / {max}
             </small>
-            <p className="fine">
-              请移除敏感信息。保存后可在「记忆」中查找、编辑或遗忘。缩略图仅在本机显示。
-            </p>
             {error && (
               <p role="alert" className="notice">
                 {error}

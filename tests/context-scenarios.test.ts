@@ -28,7 +28,6 @@ test('长对话回归只验证模型实际收到的证据、边界和压缩，�
           index = 0
         const session: Session = {
           chat: liveChat.id,
-          ledger: async () => null,
           liveChat,
           temporary,
           fetcher: async (url, init) => {

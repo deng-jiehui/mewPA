@@ -50,7 +50,11 @@ async function main() {
       }),
     )
   const clock = setInterval(() => {
-    if (Date.now() >= settings.expiresAt || existsSync(join(folder, 'STOP'))) void end('stopped')
+    if (
+      (settings.expiresAt !== null && Date.now() >= settings.expiresAt) ||
+      existsSync(join(folder, 'STOP'))
+    )
+      void end('stopped')
   }, 1000)
   async function end(state: string) {
     if (!running) return
@@ -75,7 +79,7 @@ async function main() {
     await save('stop-trial.cmd', '@echo off\r\n> "%~dp0STOP" echo stop\r\n')
   await note('connecting')
   function connect() {
-    if (!running || Date.now() >= settings.expiresAt) return
+    if (!running || (settings.expiresAt !== null && Date.now() >= settings.expiresAt)) return
     const current = spawn(process.execPath, ['--dns-result-order=ipv4first', cli, String(port)], {
       cwd: work,
       env: tunnelEnv(process.env, work),

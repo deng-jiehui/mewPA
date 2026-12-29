@@ -103,7 +103,7 @@ export function Voice({
     setPhase('starting')
     setElapsed(0)
     try {
-      if (typeof MediaRecorder === 'undefined') throw Error('此设备无法直接录音，可以选择音频文件。')
+      if (typeof MediaRecorder === 'undefined') throw Error('录音不可用')
       const stream = await microphone(request.signal)
       awaitingMic.current = false
       if (request.signal.aborted) return
@@ -145,7 +145,7 @@ export function Voice({
       setPhase('idle')
       setError(
         e instanceof Error && e.name === 'NotAllowedError'
-          ? '请在浏览器或系统中允许麦克风，也可以选择音频文件。'
+          ? '请允许麦克风'
           : '无法打开麦克风，请检查设备和授权。',
       )
     }
@@ -186,7 +186,7 @@ export function Voice({
         return
       }
       const API = webSpeech()
-      if (!API) throw Error('当前浏览器没有系统听写服务，可用键盘上的麦克风。')
+      if (!API) throw Error('系统听写不可用')
       const listener = new API()
       dictation.current = listener
       listener.lang = 'zh-CN'
@@ -199,7 +199,7 @@ export function Voice({
         if (answer && !request.signal.aborted) insert(answer)
       }
       listener.onerror = () => {
-        if (!request.signal.aborted) setError('听写不可用，请检查权限或改用系统键盘。')
+        if (!request.signal.aborted) setError('听写不可用')
       }
       listener.onend = () => {
         if (!request.signal.aborted) setPhase('idle')
@@ -224,15 +224,6 @@ export function Voice({
       }}
     >
       <div className="voice-pane">
-        {voiceAvailable ? (
-          <p className="fine">
-            录音可以先试听，确认后由配对电脑本地转写。文字会填入输入框，核对后再发送。
-          </p>
-        ) : (
-          <p className="fine">
-            可以使用系统听写，或在首页配对已启用本机转写的电脑。手动输入时也可点键盘上的麦克风。
-          </p>
-        )}
         {voiceAvailable && (
           <>
             <input
@@ -312,7 +303,6 @@ export function Voice({
               <Mic size={17} />
               {phase === 'dictating' ? '正在听写…' : '系统听写'}
             </button>
-            <p className="fine">系统听写可能由设备厂商或浏览器联网处理。</p>
           </>
         )}
       </div>
@@ -374,7 +364,7 @@ export function ReadAloud({ text, toast }: { text: string; toast: Toast }) {
         setPlaying(false)
       }
       utterance.onerror = () => {
-        if (speaking.current) toast('朗读暂不可用，请检查系统语音设置。')
+        if (speaking.current) toast('朗读不可用')
         speaking.current = false
         setPlaying(false)
       }

@@ -171,7 +171,6 @@ async function probe(length: number, pos: number, i: number, mixed: boolean) {
     const result = await runAgent(v, question, {
       chat: chat.id,
       mode: 'auto',
-      ledger: async () => null,
       now: start + 1000 * length,
       fetcher: async (u, opt) => {
         assert.equal(u, endpoint + '/chat/completions')

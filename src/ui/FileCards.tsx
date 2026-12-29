@@ -112,16 +112,8 @@ export function FileCards({ files, question, busy, remove, reuse }: Props) {
               </button>
             </div>
           )}
-          <p className="fine">
-            {preview.partial
-              ? draft
-                ? '文件较长，仅发送按问题选出的节选。修改提问后，节选会随之调整。'
-                : '这次只发送了节选。'
-              : draft
-                ? '发送时会把文件名和以下文字交给模型，请先检查隐私信息。'
-                : '本次已发送文件名和以下提取文字。'}
-            {chosen.note}
-          </p>
+          {preview.partial && <small>{draft ? '仅发送节选' : '已发送节选'}</small>}
+          {chosen.note && <small>{chosen.note}</small>}
           <pre key={String(full)} className="file-text" tabIndex={0}>
             {full ? chosen.text : preview.content}
           </pre>
@@ -156,11 +148,6 @@ export function FileStart({ count, suggest }: { count: number; suggest: (s: stri
   ]
   return (
     <section className="file-start">
-      <div className="file-emblem">
-        <FileText size={30} strokeWidth={1.6} />
-      </div>
-      <h2>想从文件中了解什么？</h2>
-      <p>已在本机读取 {count} 份文件，点击下方文件可预览。</p>
       <div>
         {actions.map(({ label, text, icon: Icon }) => (
           <button type="button" key={label} onClick={() => suggest(text)}>

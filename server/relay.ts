@@ -17,7 +17,7 @@ export interface RelayOptions {
   transcribe?: (samples: Float32Array, signal: AbortSignal) => Promise<string>
   accounts: Grant[]
   origins: string[]
-  expiresAt: number
+  expiresAt: number | null
   fetcher?: Fetcher
   now?: () => number
 }
@@ -92,8 +92,8 @@ export function buildRelay(options: RelayOptions) {
     !model.trim() ||
     model.length > 120 ||
     !apiKey.trim() ||
-    !Number.isSafeInteger(expiresAt) ||
-    expiresAt <= now() ||
+    (expiresAt !== null &&
+      (!Number.isSafeInteger(expiresAt) || expiresAt <= now() || expiresAt > 8640000000000000)) ||
     !options.accounts.length ||
     new Set(options.accounts.map((g) => g.invite)).size !== options.accounts.length
   )
@@ -132,7 +132,7 @@ export function buildRelay(options: RelayOptions) {
     return token ? accounts.find((a) => a.permits(token, req.headers.origin ?? '')) : undefined
   }
   app.post('/v1/pair', async (req, reply) => {
-    if (now() >= expiresAt) return fail(reply, 410)
+    if (expiresAt !== null && now() >= expiresAt) return fail(reply, 410)
     const form = z.strictObject({ invite: z.string().max(80) }).safeParse(req.body)
     const a = form.success ? accounts.find((a) => a.accepts(form.data.invite)) : undefined
     if (!a) return fail(reply, 401)
@@ -153,7 +153,7 @@ export function buildRelay(options: RelayOptions) {
       async (req, reply) => {
         const account = authorize(req)
         if (!account) return fail(reply, 401)
-        if (now() >= expiresAt) return fail(reply, 410)
+        if (expiresAt !== null && now() >= expiresAt) return fail(reply, 410)
         if (path === '/v1/status' || path === '/v1/disconnect') {
           if (!z.strictObject({}).safeParse(req.body).success) return fail(reply, 400)
           if (path === '/v1/disconnect') account.revoke()
@@ -188,7 +188,10 @@ export function buildRelay(options: RelayOptions) {
         const cancel = () => closed.abort()
         reply.raw.once('close', cancel)
         const timeout = AbortSignal.timeout(
-          Math.max(1, Math.min(expiresAt - now(), search ? 22500 : 48000)),
+          Math.max(
+            1,
+            Math.min(expiresAt === null ? Infinity : expiresAt - now(), search ? 22500 : 48000),
+          ),
         )
         const signal = AbortSignal.any([access, closed.signal, timeout])
         try {

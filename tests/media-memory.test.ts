@@ -16,7 +16,6 @@ const jpeg =
 const thumb =
   'data:image/jpeg;base64,' +
   Buffer.from([255, 216, 255, 224, ...new Uint8Array(140), 255, 217]).toString('base64')
-const ledger = async () => null
 
 test('图片内容自动衔接本会话，不回传图片字节，跨会话只使用确认过的本机摘要', async (t) => {
   const invite = issueInvite(),
@@ -56,7 +55,7 @@ test('图片内容自动衔接本会话，不回传图片字节，跨会话只�
   )
   const v = fresh(),
     live: Chat = { id: 'x', at: 0, turns: [] }
-  const s: Session = { relay, chat: 'x', ledger, liveChat: live }
+  const s: Session = { relay, chat: 'x', liveChat: live }
   const pic = (await runAgent(v, '看图描述衣饰', { ...s, pictures: [jpeg] })).turn
   assert.equal(pic.modality, 'image')
   rememberInChat(live, pic, false)
@@ -94,7 +93,6 @@ test('语音只保存本人确认的转写；文件只保留摘要，原文、�
   const inputs: string[] = []
   const s: Session = {
     chat: 'x',
-    ledger,
     fetcher: async (_u, init) => {
       inputs.push(String(init?.body))
       return Response.json({ choices: [{ message: { content: '风铃计划安排在秋季。' } }] })
@@ -162,7 +160,6 @@ test('图片追问紧邻当前问题，模型漏答时明确展示先前描述�
   const s: Session = {
     chat: liveChat.id,
     temporary: true,
-    ledger,
     liveChat,
     fetcher: async (_u, init) => {
       last = JSON.parse(String(init?.body))
@@ -199,7 +196,6 @@ test('新问题不相关时不把私密附件描述交给模型或传给新服�
   let request = ''
   const s: Session = {
     chat: liveChat.id,
-    ledger,
     liveChat,
     fetcher: async (_u, init) => {
       request = String(init?.body)

@@ -78,7 +78,7 @@ export function LedgerCard({
       const latest = (await invoke('read', {})) as LedgerState
       if (latest.version !== plan.expected) {
         setStale(true)
-        throw Error('月簿刚刚有更新，请重新发送这条指令。')
+        throw Error('账目有变，请重试')
       }
       const patch = writeLedger(
         list ? { ...plan, op: deleting ? 'remove' : 'update' } : plan,
@@ -97,7 +97,6 @@ export function LedgerCard({
               ? '已更新月簿'
               : '已记入月簿'
       complete(status + ' · ' + label(candidate), remove || deleting ? '' : candidate.id)
-      toast(status)
     } catch (e) {
       setError(errorMessage(e))
     } finally {
@@ -110,11 +109,9 @@ export function LedgerCard({
       <div className="transaction-title">
         <Wallet size={17} />
         {actions[plan.op]}
-        <small>仅在本机</small>
       </div>
       {!candidate ? (
         <>
-          {list && <p className="fine">点选账目后可编辑或删除。</p>}
           {plan.rows.map((r, i) => (
             <button
               type="button"
@@ -139,7 +136,7 @@ export function LedgerCard({
               <ChevronRight size={15} />
             </button>
           ))}
-          {!!plan.more && <p className="fine">还有 {plan.more} 笔，请在月簿中查看或缩小范围。</p>}
+          {!!plan.more && <p className="fine">另有 {plan.more} 笔</p>}
         </>
       ) : (
         <>
@@ -161,7 +158,7 @@ export function LedgerCard({
           )}
           {plan.hint && <p className="fine">{plan.hint}</p>}
           {candidate.pending ? (
-            <p className="notice">这笔账需要先在月簿中核对。</p>
+            <p className="notice">待核对</p>
           ) : (
             <div className="task-controls">
               {!remove && (
@@ -206,11 +203,7 @@ export function LedgerCard({
         </>
       )}
       {!list && (
-        <button
-          className="text-btn dismiss-draft"
-          onClick={() => complete('已取消，月簿没有变化。')}
-          disabled={busy}
-        >
+        <button className="text-btn dismiss-draft" onClick={() => complete('已取消')} disabled={busy}>
           <X size={14} />
           取消操作
         </button>
@@ -223,7 +216,7 @@ export function LedgerCard({
       {candidate && confirm && (
         <Sheet title="从月簿中删除这笔？" onClose={() => setConfirm(false)}>
           <p>{label(candidate)}</p>
-          <p className="fine">{candidate.occurredAt}。只删除本机记录，不影响支付账户。</p>
+          <p className="fine">{candidate.occurredAt}</p>
           <button className="primary danger" disabled={busy} onClick={() => void commit(true)}>
             确认删除
           </button>

@@ -8,7 +8,6 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ResponseView } from '../src/ui/Turns'
 
-const ledger = async () => null
 const prompt = '世界上有没有杠精'
 const wiki = (title: string, extract: string, url: string) =>
   Response.json({ query: { pages: [{ title, extract, fullurl: url }] } })
@@ -25,7 +24,6 @@ test('聊天口语中的存在性问题提取检索对象，保留原问题且�
   const calls: string[] = []
   const { turn } = await runAgent(fresh(), prompt, {
     mode: 'web',
-    ledger,
     fetcher: async (url) => {
       const u = new URL(String(url))
       calls.push(decodeURIComponent(u.href))
@@ -49,7 +47,6 @@ test('聊天口语中的存在性问题提取检索对象，保留原问题且�
 test('百科限流且网页索引无匹配时，聊天自动切换词典，来源与失败记录同在', async () => {
   const { turn } = await runAgent(fresh(), prompt, {
     mode: 'deep',
-    ledger,
     fetcher: async (url) => {
       const u = new URL(String(url))
       if (u.hostname === 'zh.wiktionary.org') return dictionary()
@@ -80,7 +77,7 @@ test('原问交给模型，关键词交给检索；短词失配与不可信条�
       ])
     return Response.json({ query: { pages: [] } })
   }
-  const { turn } = await runAgent(v, prompt, { ledger, mode: 'web', fetcher })
+  const { turn } = await runAgent(v, prompt, { mode: 'web', fetcher })
   assert.equal(turn.trace.method, 'grounded')
   assert.ok(body.includes(prompt))
   assert.ok(!body.includes('世界很大'))
@@ -89,7 +86,6 @@ test('手动联网明确区分服务失败、无匹配和本机隐私保护，�
   for (const status of [200, 503]) {
     const { turn } = await runAgent(fresh(), '青石海岸步道介绍', {
       mode: 'web',
-      ledger,
       fetcher: async (url) => {
         if (status === 503) return new Response(null, { status })
         return Response.json(String(url).includes('mwmbl') ? [] : { query: { pages: [] } })
@@ -115,7 +111,6 @@ test('手动联网明确区分服务失败、无匹配和本机隐私保护，�
   let calls = 0
   const { turn } = await runAgent(fresh(), '帮我查一下我的公司资料', {
     mode: 'web',
-    ledger,
     fetcher: async () => {
       calls++
       return Response.json([])
@@ -128,7 +123,6 @@ test('普通新闻问句提取为新闻汇总，保留近期条目，排除旧�
   const now = Date.parse('2026-12-28T11:10:00Z')
   const { turn } = await runAgent(fresh(), '今天有什么新闻', {
     mode: 'web',
-    ledger,
     now,
     fetcher: async (url) => {
       if (!String(url).includes('chinanews')) return Response.json({ query: { pages: [] } })
@@ -159,7 +153,6 @@ test('城市实时天气使用指定地点预报，不能把旧灾害百科当�
   const now = Date.parse('2026-12-28T01:00:00Z')
   const { turn } = await runAgent(fresh(), '今天北京天气怎么样', {
     mode: 'web',
-    ledger,
     now,
     fetcher: async (url) => {
       const u = new URL(String(url))
@@ -192,7 +185,6 @@ test('没有给出城市时先澄清，不把时间或不明确的位置交给�
     let calls = 0
     const { turn } = await runAgent(fresh(), question, {
       mode: 'web',
-      ledger,
       fetcher: async () => {
         calls++
         return Response.json([])
@@ -208,7 +200,6 @@ test('配对聊天使用改写后的关键词，敏感词与历史不进入补�
   const connection = { model: 'model', expiresAt: Date.now() + 86400000 }
   const { turn } = await runAgent(fresh(), prompt, {
     mode: 'web',
-    ledger,
     relay: {
       ...connection,
       endpoint: 'https://host-demo.tunnelmole.net/v1',

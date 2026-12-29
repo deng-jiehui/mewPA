@@ -10,25 +10,28 @@ import { appendTurn, audienceFor, combineChat, attachmentReference, missingAnswe
 import { askFiles, askModel } from './model'
 import { excerpts, filePrompt, type ChatFile } from './chatFiles'
 import { deviceAction } from '../actions/device'
-import { ledgerIntent, planLedger } from '../actions/ledger'
-import type { LedgerState } from '../ledger/ledger'
+import { ledgerIntent, ledgerMutation, planLedger } from '../actions/ledger'
+import {
+  accessQuestion,
+  declinesLedgerAccess,
+  ledgerDesignQuestion,
+  ledgerQuestion,
+} from '../actions/ledgerQuery'
+import { ledgerFollowUp, queryLedger, type LedgerSession, type LedgerTopic } from './ledgerChat'
 import { bm25 } from './ranking'
-import { readRelayReport, relayCall, relayMessage, type RelayOptions } from './relay'
+import { readRelayReport, relayCall, relayMessage } from './relay'
 
-export interface Session extends RelayOptions {
+export interface Session extends LedgerSession {
   files?: ChatFile[]
   pictures?: string[]
   receipt?: boolean
   lastLedgerId?: string
-  ledgerState?: () => Promise<LedgerState>
   mode?: Mode
   temporary?: boolean
   now?: number
   chat?: string
   liveChat?: Chat
   voiceInput?: boolean
-  ledger: (text: string, date: Date) => Promise<string | null>
-  modelKey?: string
   searchKey?: string
   step?: (s: string) => void
 }
@@ -36,6 +39,8 @@ export interface Result {
   turn: Turn
   write?: string
   volatile: boolean
+  cancelled?: boolean
+  ledgerTopic?: LedgerTopic
 }
 
 const personalFinance =
@@ -51,11 +56,15 @@ const factual =
 const personal =
   /我(?:的|家|叫|在|住|最|今天|昨天|计划|之前|最近|喜欢|刚才|上次)|个人资料|我们家|这个月花|my (?:address|name|home|phone|account)|our private/i
 export function isPrivateQuery(text: string) {
-  return blocked(text) || personalFinance.test(text) || personal.test(text)
+  return (
+    blocked(text) ||
+    personal.test(text) ||
+    (!ledgerDesignQuestion(text) && (personalFinance.test(text) || ledgerQuestion(text)))
+  )
 }
 export function stateLabel(t: Turn) {
   return {
-    device: '本机处理',
+    device: '设备操作',
     recall: '会话回顾',
     extract: '联网摘录',
     model: '模型回答',
@@ -86,14 +95,6 @@ function quickRecall(v: Vault, q: string, now: number) {
   if (slot) return ranked.filter((n) => n.slot === slot).slice(0, 1)
   if (/喜欢|偏好/.test(q)) return ranked.filter((n) => n.type === 'preference')
   return ranked
-}
-function localReply(q: string, notes: Memory[], today: Date) {
-  if (/^.{0,2}(?:今天|现在).{0,4}(?:星期|周几|几号|日期|几点|时间)/.test(q))
-    return today.toLocaleString('zh-CN', { dateStyle: 'full', timeStyle: 'short' })
-  if (/^(你好|您好|嗨|hello|hi|在吗|早上好|晚上好)[!！。？?\s]*$/i.test(q))
-    return '你好，我是小喵。你可以让我记住偏好、查找公开资料，或者问问这个月的钱花在哪儿了。'
-  if (notes.length) return '这些是你之前保存的相关信息：\n' + notes.map((n) => '· ' + n.text).join('\n')
-  return ''
 }
 function extract(t: Turn, labels: string[]) {
   const short = labels.includes('brief'),
@@ -174,18 +175,18 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     turn.localOnly = !!opts.private
     return { turn, write: opts.write, volatile: !!opts.private || temp || !setup.history }
   }
+  // 老版本传入的离线标志及未知模式都不能意外开启外发。
+  if (!['auto', 'web', 'deep'].includes(mode)) return finish('未发送', { private: true })
   if (session.files?.length) {
     if (session.pictures?.length || session.receipt) throw Error('文件与图片请分开发送。')
     if (
-      mode === 'local' ||
       /(?:不(?:要|可|准|能|用|希望)?|请勿|别|禁止|严禁)(?:将|把)?(?:这份|此)?(?:附件|文件|资料|内容)?(?:发给模型|联[网網]|上网|上传|外发|对外发送|发送给)|(?:只(?:能)?|仅(?:限)?)(?:在)?(?:本地|本机|手机上)|offline only|do not (?:upload|send)/iu.test(
         question,
       )
     )
-      return finish('文件未发送。可在手机上查看已提取的文字。', { private: true })
-    if (!setup.useModel)
-      return finish('文件未发送。请先配对电脑或连接对话模型。', { private: true, action: 'settings' })
-    if (blocked(question)) return finish('问题可能含有敏感信息，文件未发送。', { private: true })
+      return finish('文件未发送', { private: true })
+    if (!setup.useModel) return finish('请先连接模型', { private: true, action: 'settings' })
+    if (blocked(question)) return finish('敏感内容，未发送', { private: true })
     session.signal?.throwIfAborted()
     const data = excerpts(session.files, question)
     session.step?.(data.some((f) => f.partial) ? '正在分析文件节选' : '正在分析文件')
@@ -195,7 +196,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       answer = await askFiles(setup, session, question, data, sameChat, trace)
     } catch (error) {
       if (session.signal?.aborted) throw error
-      throw Error(session.relay ? relayMessage(error) : '文件分析失败，请检查模型连接后重试。')
+      throw Error(session.relay ? relayMessage(error) : '文件分析失败')
     }
     turn.modality = 'file'
     turn.files = session.files
@@ -203,12 +204,12 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     return finish(answer, { private: true })
   }
   if (session.pictures?.length) {
-    if (!setup.useModel || mode === 'local' || avoidsWeb(question))
-      return finish('图片未发送。请连接支持图片的模型，并选择自动模式。', {
+    if (!setup.useModel || avoidsWeb(question))
+      return finish('请连接识图模型', {
         private: true,
         action: 'settings',
       })
-    if (blocked(question)) return finish('问题含有敏感信息，图片未发送。', { private: true })
+    if (blocked(question)) return finish('敏感内容，未发送', { private: true })
     session.step?.(session.receipt ? '正在识别小票' : '正在查看图片')
     const receipt = !!session.receipt
     let text: string
@@ -223,11 +224,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       text = await askPictures(setup, session, { images: session.pictures, text: prompt, receipt })
     } catch (e) {
       if (session.signal?.aborted) throw e
-      throw Error(
-        session.relay && !session.relay.vision
-          ? '请使用支持图片的新版配对卡。'
-          : '图片请求失败，请检查模型是否支持图片，或换一张较小的图片。',
-      )
+      throw Error(session.relay && !session.relay.vision ? '模型不支持识图' : '识图失败')
     }
     turn.pictures = session.pictures
     trace.method = 'model'
@@ -237,9 +234,9 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
         const state = await session.ledgerState?.()
         if (!state) throw Error()
         turn.task = parseReceipt(text, date, state.version)
-        return finish('小票已识别。请核对金额与商户，确认后才记入月簿。', { private: true })
+        return finish('核对小票', { private: true })
       } catch {
-        return finish('无法确认一笔清晰的人民币账目，未记入月簿。请手动核对。', {
+        return finish('小票未识别', {
           private: true,
           action: 'ledger',
         })
@@ -252,45 +249,60 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     : deviceAction(question, date)
   if (device) {
     turn.task = device
-    return finish(
-      device.kind === 'calendar'
-        ? '请核对日程，保存还需要在日历中确认。'
-        : device.kind === 'map'
-          ? '请确认目的地和地图应用。'
-          : '草稿已准备好，发送前请在对应应用里核对。',
-      { private: true },
-    )
+    return finish('待确认', { private: true })
   }
   if (blocked(question)) {
     trace.method = 'protected'
-    return finish('这条消息可能包含私密凭据或身份信息。已停止处理，不会联网或保存。', { private: true })
+    return finish('敏感内容，未发送', { private: true })
   }
-  if (session.ledgerState && ledgerIntent(question)) {
+  const finance =
+    !ledgerDesignQuestion(question) &&
+    (ledgerQuestion(question) ||
+      ledgerIntent(question) ||
+      personalFinance.test(question) ||
+      ledgerFollowUp(question, session))
+  if (finance && declinesLedgerAccess(question)) {
+    trace.method = 'protected'
+    return finish('未发送', { private: true })
+  }
+  const mutation = finance && ledgerMutation(question) && !accessQuestion(question)
+  if (session.ledgerState && mutation) {
     const task = planLedger(question, date, await session.ledgerState(), session.lastLedgerId)
     if (task) {
       turn.task = task
-      return finish(
-        task.op === 'help'
-          ? task.hint!
-          : !task.rows.length
-            ? '没有找到匹配的记录，请尝试更换日期或商户。'
-            : task.op === 'list'
-              ? '以下是月簿中匹配的记录。'
-              : task.rows.length > 1
-                ? '找到多笔记录，请先选择一笔。'
-                : '请核对下方账目，确认前不会改动月簿。',
-        { private: true, action: 'ledger' },
-      )
+      return finish(task.op === 'help' ? task.hint! : !task.rows.length ? '未找到记录' : '待确认', {
+        private: true,
+        action: 'ledger',
+      })
     }
   }
-  const response = await session.ledger(question, date)
-  if (response || personalFinance.test(question))
-    return finish(response ?? '账本只在本机处理。请在月簿中记账，或问“本月支出多少”。', {
-      action: 'ledger',
-      private: true,
-    })
+  // 聊天里的财务问题不能掉入网页检索、普通聊天或带记忆的查询。
+  if (finance) {
+    if (mutation || /导入账单|导出账单|清空账单/.test(question))
+      return finish('请核对账目', { action: 'ledger', private: true })
+    if (avoidsWeb(question)) return finish('未发送', { private: true })
+    if (!setup.useModel || !session.ledgerState || !session.confirmLedger) {
+      trace.method = 'protected'
+      return finish(setup.useModel ? '请在助手中查账' : '模型未连接', {
+        action: setup.useModel ? undefined : 'settings',
+        private: true,
+      })
+    }
+    try {
+      const result = await queryLedger(setup, question, session, date)
+      if (result.cancelled) return { ...finish('', { private: true }), cancelled: true }
+      trace.method = 'model'
+      return { ...finish(result.answer, { private: true }), ledgerTopic: result.topic }
+    } catch (error) {
+      if (session.signal?.aborted) throw error
+      trace.method = 'protected'
+      return finish('查询未完成', {
+        private: true,
+      })
+    }
+  }
   if (/^(?:请|帮我)?(?:忘记|忘掉|清除记忆|删除记忆|别再记住)/.test(question))
-    return finish('请在记忆页选择要删除的内容，确认后会一并清除它的历史版本。', {
+    return finish('请选择要遗忘的内容', {
       action: 'memory',
       private: true,
     })
@@ -318,7 +330,6 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
   const inThread =
     !!sameChat?.turns.length &&
     setup.useModel &&
-    mode !== 'local' &&
     !avoidsWeb(question) &&
     /本(?:次)?(?:对话|轮|会话)|刚才|前面|上(?:一|两|几)(?:轮|句|条|次提问)|开头|最初|开始时|刚刚|这次对话|earlier (?:in|you)|our (?:last|first)/i.test(
       question,
@@ -348,19 +359,13 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     )
   }
   const hasEphemeralContext =
-    (temp || !setup.history) &&
-    !!sameChat?.turns.length &&
-    setup.useModel &&
-    mode !== 'local' &&
-    !avoidsWeb(question)
+    (temp || !setup.history) && !!sameChat?.turns.length && setup.useModel && !avoidsWeb(question)
   if (!note && !inThread && !hasEphemeralContext && memoryAsk.test(question)) {
     const notes = temp ? [] : quickRecall(v, question, now)
     trace.notes = notes.map((m) => m.id)
     if (temp || !setup.memory) return finish('当前模式不读取长期记忆。', { private: true })
     return finish(
-      notes.length
-        ? '你之前告诉过我：\n' + notes.map((n) => '· ' + n.text).join('\n')
-        : '还没有对应的记忆。可以告诉我“记住，我……”',
+      notes.length ? '你之前告诉过我：\n' + notes.map((n) => '· ' + n.text).join('\n') : '暂无相关记忆',
       { action: 'memory', private: true },
     )
   }
@@ -369,15 +374,15 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     return finish('已记住：' + note.text + '。', { write: note.text, action: 'memory' })
   }
   if (/^(?:请|帮我)?(?:记住|不要记|别记|不用记)/.test(question))
-    return finish('未保存。请只提交一条简短的非敏感信息。', { private: true })
+    return finish('未保存', { private: true })
   if (note && !setup.history && setup.memory && !temp)
-    return finish('当前不记录对话。要单独保存这条信息，请说“记住”，也可以前往记忆页。', {
+    return finish('对话记录已关闭', {
       action: 'memory',
       private: true,
     })
   if (note && setup.memory && !temp) {
     turn.suggestion = note.text
-    return finish('这条信息可以留到下次用。要存入你的个人记忆吗？', { action: 'remember' })
+    return finish('要记住吗？', { action: 'remember' })
   }
   const numbered = question.match(
     /(?:第\s*([1-9]\d?)\s*(?:条|个|篇|份|项)?\s*(?:来源|资料|引用|文献|网页)|(?:来源|引用)\s*[\[【]?([1-9]\d?)[\]】]?)/,
@@ -390,11 +395,9 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
   // 后续问题只引用当前会话刚使用的公开证据，不把聊天或个人记忆拿去扩写搜索词。
   if (follow && !/(?:重新|再次|再去)(?:联网|搜索|查询)/.test(question)) {
     const last = sameChat?.turns.at(-1)
-    if (!last?.evidence.length)
-      return finish('当前对话没有可继续核对的来源，请先搜索公开问题。', { private: true })
+    if (!last?.evidence.length) return finish('暂无可用来源', { private: true })
     const i = numbered ? Number(numbered[1] || numbered[2]) - 1 : -1
-    if (i >= last.evidence.length)
-      return finish('上次检索没有这个编号，请核对来源列表。', { private: true })
+    if (i >= last.evidence.length) return finish('来源编号无效', { private: true })
     turn.topic = 'research'
     trace.reusedFrom = last.trace.reusedFrom || last.id
     trace.at = last.trace.at
@@ -406,7 +409,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       return finish(item.title + '\n' + item.snippet + ' [' + (i + 1) + ']')
     }
   }
-  const offline = mode === 'local' || avoidsWeb(question)
+  const offline = avoidsWeb(question)
   const web =
     !!trace.reusedFrom ||
     (!offline &&
@@ -420,10 +423,10 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
           !isPrivateQuery(question) &&
           turn.topic === 'chat')))
   if (!offline && (web || setup.autoWeb) && needsCity(question))
-    return finish('想查哪个城市的天气？例如「北京明天天气」。不需要提供精确地址。', { private: true })
+    return finish('哪个城市？', { private: true })
   if (web && isPrivateQuery(question)) {
     trace.method = 'protected'
-    return finish('这句话包含个人信息，未发送给搜索服务。请单独输入想查的公开关键词。', {
+    return finish('涉及隐私，未联网', {
       private: true,
     })
   }
@@ -450,8 +453,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       official: rules.some((r) => r.rule === 'official') || /官网|官方/.test(question),
     }
     const planned = planQueries(question)
-    if (!planned.length)
-      return finish('没有发送查询。请输入简短的公开问题，去掉链接和附加指令。', { private: true })
+    if (!planned.length) return finish('未发送查询', { private: true })
     let result
     trace.queries = planned
     try {
@@ -476,10 +478,10 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     } catch (e) {
       if (session.signal?.aborted) throw e
       trace.method = 'unavailable'
-      return finish(
-        session.relay ? relayMessage(e) : '联网检索暂时失败，请稍后重试或检查搜索服务设置。',
-        { action: 'settings', private: true },
-      )
+      return finish(session.relay ? relayMessage(e) : '联网检索失败', {
+        action: 'settings',
+        private: true,
+      })
     }
     Object.assign(trace, {
       channels: result.channels,
@@ -489,12 +491,7 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     turn.evidence = result.evidence
     if (!turn.evidence.length) {
       trace.method = result.channels.some((c) => !c.ok) ? 'unavailable' : 'empty'
-      return finish(
-        trace.method === 'empty'
-          ? '已联网，但没有找到相关资料。可以缩短问题或换个关键词。'
-          : '检索源暂时没有响应，无法核实。请检查网络或调整搜索设置。',
-        { action: 'settings' },
-      )
+      return finish(trace.method === 'empty' ? '未找到相关资料' : '检索源无响应', { action: 'settings' })
     }
   }
   if (modelAllowed) {
@@ -521,9 +518,9 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
         if (missingAnswer(answer)) {
           trace.method = 'recall'
           return finish(
-            '本次模型未给出有效信息。以下是先前' +
+            '先前' +
               { image: '图片描述', file: '文件摘要', voice: '语音转写' }[link.kind] +
-              '中的原文节选，未重新读取原件：\n' +
+              '摘录\n' +
               link.text,
             { private: true },
           )
@@ -553,24 +550,22 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       ),
     )
   }
-  const answer = localReply(question, notes, date)
-  if (answer) {
-    trace.notes = notes.map((n) => n.id)
-    return finish(answer)
-  }
-  if (offline)
-    return finish('这次没有访问网络。本机可以查询账本、时间、记忆与历史对话。', { private: true })
-  return finish(
-    modelAllowed
-      ? '这次没能连接到模型。你仍可以在本机记账、保存偏好和联网搜索。'
-      : '自由对话需要连接语言模型。你也可以先使用本机记忆、月簿或联网搜索。',
-    { action: 'settings' },
-  )
+  if (offline) return finish('未发送', { private: true })
+  return finish(modelAllowed ? '模型连接失败' : '模型未连接', { action: 'settings', private: true })
 }
 
 export function commitResult(state: Vault, chatId: string, result: Result) {
   const { turn, write, volatile } = result
-  if (turn.task || turn.pictures || turn.files || turn.mediaReference || turn.temporary) return
+  if (
+    result.cancelled ||
+    result.ledgerTopic ||
+    turn.task ||
+    turn.pictures ||
+    turn.files ||
+    turn.mediaReference ||
+    turn.temporary
+  )
+    return
   if (write) {
     if (!state.settings.memory) throw Error('记忆已关闭，未写入')
     const m = learn(state, write, turn.at, 'chat', {

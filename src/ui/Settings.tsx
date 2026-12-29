@@ -1,23 +1,14 @@
 import { feedList } from '../core/feeds'
 import { useEffect, useState } from 'react'
-import {
-  ShieldCheck,
-  Check,
-  CircleHelp,
-  Cpu,
-  Radio,
-  LockKeyhole,
-  Trash2,
-  ChevronDown,
-} from 'lucide-react'
+import { Check, Cpu, Radio, LockKeyhole, Trash2 } from 'lucide-react'
 import { trustedEndpoint } from '../core/http'
 import { testModel, validateModel } from '../core/model'
-import { nativeLedger } from '../ledger/android-bridge'
 import { Toggle, Header, Sheet, errorMessage, type Screen } from './kit'
 
 import { Transfer } from './Transfer'
 import { ComputerPanel } from './Pairing'
 import type { RelaySession } from '../core/relay'
+import type { AppUpdate } from './useUpdate'
 
 export interface Keys {
   boundTo?: string
@@ -25,6 +16,9 @@ export interface Keys {
   searchKey: string
 }
 interface Props extends Screen {
+  update: AppUpdate
+  deferUpdate: boolean
+  beforeApply: () => void
   relay?: RelaySession
   pairingState: import('./useConnection').PairedDevice
   openPair: () => void
@@ -36,6 +30,9 @@ interface Props extends Screen {
   reset: () => Promise<void>
 }
 export function Settings({
+  update,
+  deferUpdate,
+  beforeApply,
   v,
   change,
   toast,
@@ -62,6 +59,13 @@ export function Settings({
   const [testing, setTesting] = useState(false)
   const [result, setResult] = useState('')
   const [confirm, setConfirm] = useState<'all' | 'history'>()
+  const dirty =
+    JSON.stringify(form) !== JSON.stringify(v.settings) ||
+    feeds !== (v.settings.newsFeeds || []).join('\n') ||
+    secret.modelKey !== keys.modelKey ||
+    secret.searchKey !== keys.searchKey
+  const later = update.phase === 'ready' && (deferUpdate || dirty)
+  const release = (update.version || '1.8.0-preview.1').replace(/\.0-preview\.1$/, ' 预览版')
   const set = (patch: Partial<typeof form>) => {
     setForm((v) => ({ ...v, ...patch }))
     setResult('')
@@ -108,7 +112,7 @@ export function Settings({
       await testModel(form, secret)
       setResult('模型可以正常回答')
     } catch (e) {
-      setResult('连接未成功。请检查接口、跨域权限、模型名和密钥。')
+      setResult('连接失败')
     } finally {
       setTesting(false)
     }
@@ -128,7 +132,7 @@ export function Settings({
             <input
               autoComplete="off"
               value={form.nickname}
-              placeholder="只在本机问候时显示"
+              placeholder="昵称"
               maxLength={16}
               onChange={(e) => set({ nickname: e.target.value })}
             />
@@ -145,7 +149,6 @@ export function Settings({
               label="连接语言模型"
               checked={form.useModel}
               onChange={(useModel) => set({ useModel })}
-              hint="不连接也可使用记忆、网页检索和月簿"
             />
             {form.useModel && (
               <>
@@ -168,7 +171,7 @@ export function Settings({
                   <input
                     autoComplete="off"
                     autoCapitalize="none"
-                    placeholder="填写服务提供的模型标识"
+                    placeholder="模型名称"
                     value={form.model}
                     onChange={(e) => set({ model: e.target.value })}
                   />
@@ -179,7 +182,7 @@ export function Settings({
                     type="password"
                     name="session-model"
                     autoComplete="new-password"
-                    placeholder="免密接口可留空"
+                    placeholder="密钥"
                     value={secret.modelKey}
                     onChange={(e) => {
                       setResult('')
@@ -189,16 +192,11 @@ export function Settings({
                 </label>
                 <Toggle
                   label="允许模型使用相关记忆"
-                  hint="仅非联网对话会发送检索到的记忆。关闭后仍可本机查阅。"
                   checked={form.allowRecallToModel}
                   onChange={(allowRecallToModel) => set({ allowRecallToModel })}
                 />
-                <p className="fine">
-                  开启后，当前问题及本会话的近期问答、早期摘要和相关片段会发给模型。联网回答会附上本轮网页摘录。请使用可信的
-                  HTTPS 接口。服务商可能计费。
-                </p>
                 <button className="soft-btn" disabled={testing} onClick={test}>
-                  {testing ? '连接中…' : '发送一条测试消息'}
+                  {testing ? '连接中…' : '测试连接'}
                 </button>
               </>
             )}
@@ -214,15 +212,8 @@ export function Settings({
           联网搜索
         </h3>
         <div className="panel">
-          <Toggle
-            label="自动判断是否联网"
-            hint="公开事实和时效问题可向搜索源提交关键词，个人问题可在输入框选「仅本机」。"
-            checked={form.autoWeb}
-            onChange={(autoWeb) => set({ autoWeb })}
-          />
-          {relay ? (
-            <p className="fine">电脑检索公开资料。手机可直接补查词典或城市天气，不附带对话和密钥。</p>
-          ) : (
+          <Toggle label="自动联网" checked={form.autoWeb} onChange={(autoWeb) => set({ autoWeb })} />
+          {!relay && (
             <>
               <label className="form-line">
                 网页索引
@@ -262,7 +253,7 @@ export function Settings({
               <details className="extra">
                 <summary>自选新闻订阅</summary>
                 <label className="form-line">
-                  RSS 或 Atom · 每行一个，最多 3 个
+                  RSS / Atom · 最多 3 个
                   <textarea
                     value={feeds}
                     onChange={(e) => setFeeds(e.target.value)}
@@ -271,13 +262,7 @@ export function Settings({
                     spellCheck={false}
                   />
                 </label>
-                <small>仅在查新闻时读取允许跨域的公开 HTTPS 源。订阅站点不会收到你的搜索词。</small>
               </details>
-              <p className="fine">
-                按主题还会并发查询中英文百科、维基新闻、中新网、NASA、Spaceflight News、Crossref 或
-                DataCite。深搜会拆分问题，最多 8
-                次请求。索引可用性取决于网络和跨域设置。付费源可能按请求收费。
-              </p>
             </>
           )}
         </div>
@@ -286,15 +271,7 @@ export function Settings({
           本机隐私
         </h3>
         <div className="panel">
-          <Toggle
-            label="保留对话记录"
-            hint="每个会话显示最近 120 轮。更早的内容在手机上分层压缩，容量有限。清空会话会删除相应归档，关闭记录后只在当前页面衔接。"
-            checked={form.history}
-            onChange={(history) => set({ history })}
-          />
-          <p className="fine">
-            本机数据保存在此应用的存储空间，未提供云同步或额外的数据库加密。清除网站数据或卸载可能导致丢失，请先在月簿备份。
-          </p>
+          <Toggle label="保留对话记录" checked={form.history} onChange={(history) => set({ history })} />
           <Transfer v={v} change={change} toast={toast} />
           <button className="line-link red" onClick={() => setConfirm('history')}>
             清空对话记录
@@ -305,27 +282,28 @@ export function Settings({
             <Trash2 size={17} />
           </button>
         </div>
-        <div className="panel guide">
-          <h3>
-            <ShieldCheck size={17} />
-            mewPA · 1.7 预览版
-          </h3>
-          <p>
-            {nativeLedger.available
-              ? '安卓安装版可在月簿内开启支付通知识别。'
-              : '在安卓 Chrome 中选择「安装应用」，或在 iPhone Safari 的分享菜单中选择「添加到主屏幕」。需要 HTTPS 站点。'}
-          </p>
-          <details>
-            <summary>
-              <CircleHelp size={15} />
-              数据与能力边界
-              <ChevronDown size={15} />
-            </summary>
-            <p>
-              月簿修改需要手动确认。所选图片会交给模型，已有账目不会随图发送。账户密钥不会写入资料库，刷新后需重填。搜索摘录来自外部网页，关键事实请打开原文核对。对话可生成账目草稿，确认后才保存。日程与消息在系统应用完成，mewPA
-              不会自动发送或付款。
-            </p>
-          </details>
+        <div className="app-version">
+          <small>
+            mewPA · {release}
+            {update.offered && ' → ' + update.offered.replace(/-preview\./, ' p')}
+          </small>
+          <button
+            type="button"
+            className="text-btn"
+            disabled={
+              testing ||
+              later ||
+              update.phase === 'checking' ||
+              update.phase === 'applying' ||
+              update.phase === 'unavailable'
+            }
+            onClick={() => {
+              if (update.phase === 'ready') beforeApply()
+              void update.activate()
+            }}
+          >
+            {later ? '下次打开生效' : update.label}
+          </button>
         </div>
 
         <button className="primary" onClick={save} disabled={testing}>
@@ -334,11 +312,7 @@ export function Settings({
       </div>
       {confirm && (
         <Sheet title="确认清除？" onClose={() => setConfirm(undefined)}>
-          <p>
-            {confirm === 'all'
-              ? '将永久删除这个设备中的账本、通知缓冲、记忆、对话、习惯和设置。不会删除导出文件。通知授权需另在系统设置中关闭。'
-              : '删除所有本机对话。已确认的个人记忆、习惯和账本仍会保留。'}
-          </p>
+          <p>{confirm === 'all' ? '账本、记忆与对话将永久删除。' : '仅清空对话和归档。'}</p>
           <button
             className="primary danger"
             onClick={async () => {

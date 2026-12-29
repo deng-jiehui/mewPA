@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Ellipsis,
   ExternalLink,
   Feather,
   Globe2,
@@ -22,7 +23,7 @@ import {
 } from 'lucide-react'
 import type { Evidence, Habit, Turn } from '../core/state'
 import { stateLabel } from '../core/agent'
-import { habits, observeFeedback, supports, topics } from '../core/routines'
+import { habits, observeFeedback, supports } from '../core/routines'
 import { learn } from '../core/memory'
 import { safeLink } from '../core/search'
 import { Sheet, type Screen } from './kit'
@@ -95,8 +96,22 @@ export interface TurnProps extends Screen {
   retry?: () => void
   saved: boolean
   web?: boolean
+  older?: boolean
 }
-export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web, children }: TurnProps) {
+export function ResponseView({
+  v,
+  turn: t,
+  change,
+  toast,
+  go,
+  retry,
+  saved,
+  web,
+  older,
+  children,
+}: TurnProps) {
+  const [expanded, setExpanded] = useState(false)
+  const card = !!t.task && (t.task.kind !== 'ledger' || (t.task.op !== 'help' && t.task.rows.length > 0))
   const [sheet, setSheet] = useState<'habit' | 'trace' | 'sources'>()
   const notes = v.memories.filter((n) => t.trace.notes.includes(n.id))
   const applied = v.routines.filter((r) => t.trace.applied.includes(r.id))
@@ -115,24 +130,14 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
       if (!actual) throw Error('找不到这轮对话')
       const trial = observeFeedback(v, actual, val)
       if (trial) learned = habits[trial.rule].label
-    }).then(
-      (ok) =>
-        ok &&
-        toast(
-          val === 'ok'
-            ? learned
-              ? '已从两次认可中学到：' + learned + '。下次试用。'
-              : '收到你的认可'
-            : val === 'bad'
-              ? applied.length
-                ? '已回退本次习惯'
-                : '已标记这次回答'
-              : '下次同类问题会试用这一调整',
-        ),
-    )
+    }).then((ok) => {
+      if (!ok) return
+      if (val === 'ok' && learned) toast('试用 · ' + learned)
+      if (val === 'bad' && applied.length) toast('已回退')
+    })
   }
   async function confirm(save: boolean) {
-    const ok = await change((s) => {
+    await change((s) => {
       const actual = s.chats.flatMap((c) => c.turns).find((z) => z.id === t.id)
       if (!actual?.suggestion || actual.suggestedState) throw Error('这条信息已处理')
       if (save) {
@@ -147,7 +152,6 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
       }
       actual.suggestedState = save ? 'saved' : 'dismissed'
     })
-    if (ok) toast(save ? '已加入记忆' : '不会加入记忆')
   }
   const actionLabels = {
     ledger: '打开月簿',
@@ -158,32 +162,19 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
     clear: '清除',
   }
   return (
-    <div className="answer">
-      {!web && (
-        <div className="answer-head">
-          <img src="./icons/mark.svg" alt="" />
-          小喵{' '}
-          <span
-            className={
-              t.trace.method === 'grounded' || t.trace.method === 'extract' ? 'network-state' : ''
-            }
-          >
-            {stateLabel(t)}
-            {t.trace.context?.summarized || t.trace.context?.clipped ? ' · 已压缩上下文' : ''}
-            {t.evidence.length > 0 ? ' · ' + t.evidence.length + ' 条来源' : ''}
-          </span>
-        </div>
+    <div className="answer" aria-label={web ? '搜索回答' : '小喵'}>
+      {older && !card && (
+        <button
+          type="button"
+          className="answer-menu"
+          aria-expanded={expanded}
+          aria-label="回答操作"
+          onClick={() => setExpanded((x) => !x)}
+        >
+          <Ellipsis size={18} />
+        </button>
       )}
-      {t.mediaReference && t.trace.method !== 'recall' && (
-        <details className="memo-reference">
-          <summary>
-            本轮参考了先前的
-            {{ image: '图片描述', voice: '语音转写', file: '文件摘要' }[t.mediaReference.kind]}
-          </summary>
-          <p>{t.mediaReference.text}</p>
-        </details>
-      )}
-      <CitedAnswer turn={t} />
+      {t.answer && !card && <CitedAnswer turn={t} />}
       {children}
       {!web && !!t.modality && !t.temporary && v.settings.memory && (
         <MediaMemory
@@ -234,7 +225,7 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
         </div>
       )}
       {t.suggestedState && <small>{t.suggestedState === 'saved' ? '已加入记忆' : '已忽略'}</small>}
-      {t.action && t.action !== 'remember' && (
+      {!card && t.action && t.action !== 'remember' && (
         <button className="soft-btn to-next" onClick={() => go(t.action!, t.question)}>
           {t.action === 'ledger' ? (
             <Wallet size={17} />
@@ -251,47 +242,46 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
           {t.evidence.length} 条来源 <ChevronRight size={14} />
         </button>
       )}
-      {missed && !!t.trace.queries.length && (
-        <p className="fine">检索词 · {t.trace.queries.join('、')}</p>
+      {!card && (!older || expanded) && (
+        <div className="actions">
+          <button
+            aria-label="复制回答"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(t.answer)
+                toast('已复制')
+              } catch {
+                toast('请长按回答手动复制')
+              }
+            }}
+          >
+            <Copy />
+          </button>
+          {(!t.localOnly || !!t.pictures) && !t.task && <ReadAloud text={t.answer} toast={toast} />}
+          {canLearn && (
+            <button aria-label="反馈与调整回答习惯" onClick={() => setSheet('habit')}>
+              <SlidersHorizontal />
+            </button>
+          )}
+          {t.feedback && (
+            <span>
+              {t.feedback === 'ok'
+                ? '已认可'
+                : t.feedback === 'bad'
+                  ? '不合适'
+                  : habits[t.feedback].label}
+            </span>
+          )}
+          {retry && (
+            <button aria-label={missed ? '重新搜索' : '重新回答'} onClick={retry}>
+              <RefreshCw />
+            </button>
+          )}
+          <button className="more" aria-label="依据" onClick={() => setSheet('trace')}>
+            <Info />
+          </button>
+        </div>
       )}
-      {t.trace.warnings.length > 0 && <p className="fine">{t.trace.warnings.join('。')}</p>}
-      <div className="actions">
-        <button
-          aria-label="复制回答"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(t.answer)
-              toast('已复制')
-            } catch {
-              toast('请长按回答手动复制')
-            }
-          }}
-        >
-          <Copy />
-        </button>
-        {(!t.localOnly || !!t.pictures) && !t.task && <ReadAloud text={t.answer} toast={toast} />}
-        {canLearn && (
-          <button aria-label="反馈与调整回答习惯" onClick={() => setSheet('habit')}>
-            <SlidersHorizontal />
-            反馈
-          </button>
-        )}
-        {t.feedback && (
-          <span>
-            {t.feedback === 'ok' ? '已认可' : t.feedback === 'bad' ? '不合适' : habits[t.feedback].label}
-          </span>
-        )}
-        {retry && (
-          <button aria-label={missed ? '重新搜索' : '重新回答'} onClick={retry}>
-            <RefreshCw />
-            {missed && '重新搜索'}
-          </button>
-        )}
-        <button className="more" onClick={() => setSheet('trace')}>
-          <Info />
-          依据
-        </button>
-      </div>
       {sheet === 'habit' && (
         <Sheet title="回答反馈" onClose={() => setSheet(undefined)}>
           <div className="feedback-options">
@@ -305,7 +295,6 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
             </button>
           </div>
           <h3>下次怎么回答？</h3>
-          <p className="fine">只在「{topics[t.topic]}」场景试用，可在「记忆 → 偏好」中回退。</p>
           {(Object.keys(habits) as Habit[])
             .filter((h) => supports(t.topic, h))
             .map((h) => (
@@ -341,64 +330,63 @@ export function ResponseView({ v, turn: t, change, toast, go, retry, saved, web,
                   文件 {i + 1} · {f.name}
                 </p>
               ))}
-              <p className="fine">只分析本轮发送的文字。点对话中的文件卡片可核对具体内容。</p>
             </>
           )}
           {t.trace.context && (
             <>
-              <h3>本次使用的会话上下文</h3>
+              <h3>会话上下文</h3>
               <p className="fine">
                 近期 {t.trace.context.recent} 轮 · 摘要 {t.trace.context.summarized} 轮 · 相关召回{' '}
                 {t.trace.context.recalled} 轮
               </p>
-              <p className="fine">
-                只衔接本会话中同一连接的内容。早期记录按目标、更正、待办和相关性抽取原句。
-                {t.trace.context.archived
-                  ? '本次包含 ' + t.trace.context.archived + ' 轮归档摘要。'
-                  : ''}
-                {t.trace.context.retained
-                  ? '其中 ' + t.trace.context.retained + ' 轮来自更早的压缩记录。'
-                  : ''}
-                {t.trace.context.clipped ? '较长的近期回答也已节选。' : ''}
-              </p>
+              {t.trace.context.archived ? (
+                <p className="fine">
+                  归档 {t.trace.context.archived} 轮 · 压缩记录 {t.trace.context.retained ?? 0} 轮
+                </p>
+              ) : null}
               {!!t.trace.context.historyChars && !!t.trace.context.sentChars && (
                 <p className="fine">
                   可用历史 {t.trace.context.historyChars.toLocaleString('zh-CN')} 字符，本次附带{' '}
-                  {t.trace.context.sentChars.toLocaleString('zh-CN')}{' '}
-                  字符（含摘要标记）。不含本轮问题和附件。
+                  {t.trace.context.sentChars.toLocaleString('zh-CN')} 字符
                 </p>
               )}
             </>
           )}
-          <h3>引用的记忆</h3>
-          {notes.length ? (
-            notes.map((n) => (
-              <p className="fine" key={n.id}>
-                {n.text}
-              </p>
-            ))
-          ) : (
-            <p className="fine">没有引用长期记忆</p>
+          {t.mediaReference && (
+            <>
+              <h3>引用附件</h3>
+              <p>{t.mediaReference.text}</p>
+            </>
           )}
-          <h3>采用的习惯</h3>
-          <p className="fine">
-            {applied.map((h) => habits[h.rule].label).join('、') || '没有应用额外习惯'}
-          </p>
-          <h3>联网检索</h3>
-          <p className="fine">
-            {t.trace.reusedFrom
-              ? '引用当前对话上次的资料，未再搜索'
-              : t.trace.queries.join(' · ') || '没有向搜索源发送请求'}
-          </p>
+          {notes.length > 0 && (
+            <>
+              <h3>引用的记忆</h3>
+              {notes.map((n) => (
+                <p className="fine" key={n.id}>
+                  {n.text}
+                </p>
+              ))}
+            </>
+          )}
+          {applied.length > 0 && (
+            <>
+              <h3>回答偏好</h3>
+              <p className="fine">{applied.map((h) => habits[h.rule].label).join('、')}</p>
+            </>
+          )}
+          {!!(t.trace.queries.length || t.trace.reusedFrom) && (
+            <>
+              <h3>联网检索</h3>
+              <p className="fine">{t.trace.reusedFrom ? '沿用上次资料' : t.trace.queries.join(' · ')}</p>
+            </>
+          )}
+          {t.trace.warnings.length > 0 && <p className="fine">{t.trace.warnings.join('。')}</p>}
           {t.trace.channels.map((ch, i) => (
             <div className="meta split" key={i}>
               <span>{ch.name}</span>
               <span>{ch.ok ? ch.count + ' 条候选' : '不可用'}</span>
             </div>
           ))}
-          {t.trace.method === 'grounded' && (
-            <p className="fine">已检查引用编号和部分数字、文本对应关系。需要准确判断时请核对原网页。</p>
-          )}
           {t.evidence.length > 0 && (
             <button className="line-link" onClick={() => setSheet('sources')}>
               核对来源

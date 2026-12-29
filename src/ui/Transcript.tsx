@@ -142,6 +142,7 @@ const Message = memo(function Message({
       <ResponseView
         {...common}
         turn={t}
+        older={!last}
         go={(action, text) => events.current.go(action, text)}
         saved={saved}
         retry={

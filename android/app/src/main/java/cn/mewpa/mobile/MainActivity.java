@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
     private String exportId;
     private byte[] exportPayload;
     private ReceiptQueue queue;
+    private WebUpdateHost updates;
 
     static void signalNotifications() {
         MainActivity instance = active.get();
@@ -75,6 +76,7 @@ public final class MainActivity extends Activity {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         queue = ReceiptQueue.get(this);
         browser = new WebView(this);
+        updates = new WebUpdateHost(this);
         browser.setBackgroundColor(Color.rgb(245, 246, 240));
         browser.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         // 让父容器裁出可用区域。WebView 自己的 padding 并不可靠地改变网页视口。
@@ -115,7 +117,7 @@ public final class MainActivity extends Activity {
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.7");
+        settings.setUserAgentString(settings.getUserAgentString() + " MewPAAndroid/1.8");
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
         WebView.setWebContentsDebuggingEnabled(false);
         browser.setWebViewClient(new WebViewClient() {
@@ -206,7 +208,7 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
-        browser.loadUrl(INDEX);
+        updates.start(() -> browser.loadUrl(INDEX));
     }
 
     private WebResourceResponse asset(WebResourceRequest request) {
@@ -234,7 +236,7 @@ public final class MainActivity extends Activity {
                 headers.put("Referrer-Policy", "no-referrer");
                 headers.put("Content-Security-Policy", WebPolicy.CSP);
                 return new WebResourceResponse(mime, (path.endsWith(".png") || path.endsWith(".bin")) ? null : "UTF-8",
-                        200, "OK", headers, getAssets().open(path));
+                        200, "OK", headers, updates.open(path));
             } catch (IOException ignored) { /* 一律不回退到网络 */ }
         }
         return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
@@ -309,6 +311,24 @@ public final class MainActivity extends Activity {
                 if (browser.hasWindowFocus() && WebPolicy.isPage(browser.getUrl())) {
                     browser.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 }
+            } else if (method.equals("webMounted") || method.equals("checkWebUpdate")) {
+                WebMessagePort sender = channel;
+                WebUpdateHost.Callback result = (status, version) -> runOnUiThread(() -> {
+                    if (sender != channel || isDestroyed()) return;
+                    Map<String,String> response = new HashMap<>();
+                    response.put("state", status);
+                    response.put("version", version);
+                    reply(id, new JSONObject(response), null);
+                });
+                if (method.equals("webMounted")) updates.mounted(args.optString("build"), result);
+                else updates.check(result);
+            } else if (method.equals("applyWebUpdate")) {
+                if (!updates.canApply()) {
+                    reply(id, null, "没有可用更新");
+                    return;
+                }
+                reply(id, true, null);
+                browser.post(() -> { if (!isDestroyed()) recreate(); });
             } else if (method.equals("openDraft")) {
                 try {
                     startActivity(DeviceApps.draft(args));
@@ -599,6 +619,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        updates.close();
         releaseMediaRequest();
         if (choose != null) choose.onReceiveValue(null);
         choose = null;

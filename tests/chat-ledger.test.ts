@@ -80,18 +80,12 @@ test('不能根据模糊条件、否定表达或批量要求删除账目，修�
     if (p) assert.throws(() => writeLedger(p, 0), text)
   }
 })
-test('聊天操作本机直达，生成的草稿和商户不进长期历史及模型', async () => {
+test('聊天增删改只产生草稿，草稿和商户不进历史及模型', async () => {
   const v = fresh()
   Object.assign(v.settings, { useModel: true, endpoint: 'https://model.example/v1', model: 'test' })
   const calls: string[] = []
-  for (const text of [
-    '记一笔咖啡18元',
-    '删除昨天那笔咖啡',
-    '把昨天咖啡改成19元',
-    '查看昨天的消费明细',
-  ]) {
+  for (const text of ['记一笔咖啡18元', '删除昨天那笔咖啡', '把昨天咖啡改成19元']) {
     const result = await runAgent(v, text, {
-      ledger: async () => null,
       ledgerState: async () => original,
       now: now.getTime(),
       mode: 'web',

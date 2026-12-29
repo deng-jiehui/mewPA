@@ -6,7 +6,6 @@ import { learn } from '../src/core/memory'
 import { adapt } from '../src/core/routines'
 
 const fake: Session = {
-  ledger: async () => null,
   now: 1704103200000,
   fetcher: async () => {
     throw Error('unexpected network')
@@ -32,13 +31,12 @@ test('对话指令与临时聊天有明确的写入边界', async () => {
   assert.equal(v.chats.length, 1)
   assert.equal((await runAgent(v, '我住在上海', fake)).turn.suggestion, '我住在上海')
 })
-test('本机账单和敏感消息不交给模型、搜索或后续聊天历史', async () => {
+test('无授权入口时，账单与敏感消息不交给模型、搜索或后续聊天历史', async () => {
   const v = ready()
   let calls = 0
   const session = {
     ...fake,
     mode: 'web' as const,
-    ledger: async (q: string) => (q.includes('本月') ? '花费 90 元' : null),
     fetcher: async () => {
       calls++
       return model('private')
@@ -123,8 +121,11 @@ test('没有可用来源绝不调用模型补结论；禁网也不触发模型',
   assert.equal(calls, 0)
 })
 test('临时对话不读取其他会话，删除来源后不再能回忆原话', async () => {
-  const v = fresh()
-  const t = await runAgent(v, '帮我安排一个咖啡拉花计划', fake)
+  const v = ready()
+  const t = await runAgent(v, '帮我安排一个咖啡拉花计划', {
+    ...fake,
+    fetcher: async () => model('先练习奶泡。'),
+  })
   commitResult(v, 'a', t)
   const res = await runAgent(v, '上次聊的咖啡拉花是什么', fake)
   assert.ok(res.turn.answer.includes('咖啡拉花计划'))

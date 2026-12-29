@@ -1,4 +1,4 @@
-export type Mode = 'auto' | 'web' | 'deep' | 'local'
+export type Mode = 'auto' | 'web' | 'deep'
 export type Topic = 'chat' | 'research' | 'writing' | 'plan'
 export type Habit = 'brief' | 'detail' | 'steps' | 'sources' | 'official'
 export type Source = 'manual' | 'chat' | 'confirmed' | 'import'

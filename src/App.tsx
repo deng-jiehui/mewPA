@@ -3,7 +3,6 @@ import {
   ArrowUp,
   Cat,
   House,
-  ArrowUpRight,
   Brain,
   Check,
   ChevronDown,
@@ -29,6 +28,8 @@ import { type Mode, type Turn, type Vault, type Chat, uid } from './core/state'
 import { rememberInChat } from './core/context'
 import { type DeviceVault } from './core/vault'
 import { runAgent, commitResult, stateLabel } from './core/agent'
+import type { LedgerTopic } from './core/ledgerChat'
+import { useLedgerReview } from './ui/LedgerReview'
 import { LedgerEngine, isLedgerAction } from './ledger/engine'
 import { nativeLedger } from './ledger/android-bridge'
 import { Transcript, useTranscriptActions } from './ui/Transcript'
@@ -41,6 +42,7 @@ import { Welcome } from './ui/Welcome'
 import { tapDown, tapCancel, tapClick } from './ui/touch'
 import { consumePair, type Invitation } from './core/relay'
 import { useConnection } from './ui/useConnection'
+import { useUpdate } from './ui/useUpdate'
 import type { LedgerState } from './ledger/ledger'
 import type { DeviceAction } from './actions/device'
 import './styles.css'
@@ -72,11 +74,10 @@ const pageName: Record<Page, string> = {
   memory: '我的',
   ledger: '月簿',
 }
-const modes: Record<Mode, [string, string, typeof Sparkles]> = {
-  auto: ['自动', '按问题选择本机、搜索或已连接的模型', Sparkles],
-  web: ['联网', '检索公开资料并给出引用', Globe2],
-  deep: ['深搜', '拆分子问题，优先核对多个来源', ScanSearch],
-  local: ['仅本机', '不连接模型或检索服务', LockKeyhole],
+const modes: Record<Mode, [string, typeof Sparkles]> = {
+  auto: ['自动', Sparkles],
+  web: ['联网', Globe2],
+  deep: ['深搜', ScanSearch],
 }
 const pageFromHash = () =>
   location.hash === '#growth'
@@ -85,6 +86,7 @@ const pageFromHash = () =>
 const newKeys = () => ({ modelKey: '', searchKey: '' })
 export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const [v, setV] = useState(initial)
+  const update = useUpdate()
   const [page, selectPage] = useState<Page>(pageFromHash)
   const [direction, setDirection] = useState<'forward' | 'back'>('forward')
   const selectedTab = useRef(page)
@@ -96,7 +98,16 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     selectPage(next)
   }, [])
   const [panel, setPanel] = useState<'history' | 'settings' | 'mode'>()
-  const [currentId, setId] = useState<string>(uid)
+  const [currentId, setId] = useState<string>(() => {
+    try {
+      const id = sessionStorage.getItem('mewpa-update-chat')
+      sessionStorage.removeItem('mewpa-update-chat')
+      if (id && initial.settings.history && initial.chats.some((c) => c.id === id)) return id
+    } catch {
+      /* 禁止会话存储时可通过对话历史返回。 */
+    }
+    return uid()
+  })
   const [transient, setTransient] = useState<Turn[]>([])
   const liveChat = useRef<Chat | undefined>(undefined)
   const [privateMode, setPrivate] = useState(false)
@@ -128,15 +139,15 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   }
   function addFiles(batch: ChatFile[]) {
     if (pictures.length || receipt) {
-      toast('请先移除图片，再添加文件。')
+      toast('请先移除图片')
       return
     }
     if (batch.length + files.length > fileCount) {
-      toast('一次最多选择三份文件。')
+      toast('最多 3 份文件')
       return
     }
     if (batch.some((f) => files.some((prev) => prev.name === f.name && prev.text === f.text))) {
-      toast('这份文件已添加。')
+      toast('已添加')
       return
     }
     setFiles([...files, ...batch])
@@ -145,12 +156,12 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   }
   function addPictures(items: string[], bill = false) {
     if (files.length) {
-      toast('文件与图片请分开发送。')
+      toast('文件和图片需分开发送')
       return
     }
     setTool(undefined)
     if (items.length + pictures.length > 3 || receipt || (bill && pictures.length)) {
-      toast('请先清除已选图片。')
+      toast('请先移除图片')
       return
     }
     setPictures([...pictures, ...items])
@@ -174,11 +185,14 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const [pending, setPending] = useState<{ q: string; stage: string; web: boolean }>()
   const [removing, setRemoving] = useState<string>()
   const lastLedgerId = useRef<string | undefined>(undefined)
+  const lastLedgerTopic = useRef<LedgerTopic | undefined>(undefined)
+  const ledgerReview = useLedgerReview()
   const controller = useRef<AbortController | null>(null)
   const broadcaster = useRef<BroadcastChannel | null>(null)
   const toastTimer = useRef<number>(0)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const end = useRef<HTMLDivElement>(null)
+  const log = useRef<HTMLDivElement>(null)
   const busy = !!pending
   const toast = useCallback((s: string) => {
     setMessage(s)
@@ -202,6 +216,25 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   const device = useConnection(!!pairing, toast)
   const relay = device.relay
   const restoring = !relay && (device.remembered || device.phase === 'loading')
+  // 待授权的数据固定给原会话和原模型。切换连接后不能继续之前的发送。
+  useLayoutEffect(
+    () => () => {
+      lastLedgerTopic.current = undefined
+      controller.current?.abort()
+    },
+    [
+      currentId,
+      privateMode,
+      relay?.token,
+      relay?.endpoint,
+      relay?.model,
+      relay?.since,
+      v.settings.model,
+      v.settings.useModel,
+      v.settings.endpoint,
+      keys.modelKey,
+    ],
+  )
   const canReadFiles = !!relay || (!restoring && v.settings.useModel)
   const refresh = useCallback(
     () =>
@@ -253,7 +286,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         const answer = (await invoke('sync', {})) as { added: number }
         if (answer.added) toast('月簿已收到 ' + answer.added + ' 条新记录')
       } catch {
-        toast('支付通知暂未同步，稍后可在月簿重试')
+        toast('通知同步失败')
       } finally {
         syncing = false
         if (again) {
@@ -310,6 +343,24 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   useLayoutEffect(() => {
     if (page === 'chat') end.current?.scrollIntoView({ block: 'end' })
   }, [page, currentId, turns.at(-1)?.id, pending?.stage])
+  // 键盘和多行输入改变可见高度时，只跟随原本停在底部的对话。
+  useLayoutEffect(() => {
+    const el = log.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let bottom = true
+    const measure = () => {
+      bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 30
+    }
+    const observer = new ResizeObserver(() => {
+      if (bottom && end.current) el.scrollTop = el.scrollHeight
+    })
+    el.addEventListener('scroll', measure, { passive: true })
+    observer.observe(el)
+    return () => {
+      el.removeEventListener('scroll', measure)
+      observer.disconnect()
+    }
+  }, [page, currentId])
   useEffect(() => {
     const node = inputRef.current
     if (node) {
@@ -329,6 +380,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
   function newChat(temporary = false, id: string = uid()) {
     controller.current?.abort()
     lastLedgerId.current = undefined
+    lastLedgerTopic.current = undefined
     setId(id)
     liveChat.current = undefined
     setTransient([])
@@ -368,22 +420,12 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       (attached ? filePrompt : '') ||
       (hasPictures ? (receipt ? '识别小票并核对账目' : '请描述图片中的主要内容。') : '')
     if (controller.current || !q) return
-    if (attached && (kind === 'local' || !canReadFiles)) {
-      toast(
-        kind === 'local'
-          ? '仅本机模式可以预览文件，切换到自动后再发送。'
-          : restoring
-            ? '正在等待电脑恢复连接，文件已保留。'
-            : '请先配对电脑或在设置里连接模型。',
-      )
-      return
-    }
-    if (hasPictures && kind === 'local') {
-      toast('已选择仅本机，图片没有发送。')
+    if (attached && !canReadFiles) {
+      toast(restoring ? '连接中' : '请连接模型')
       return
     }
     if (hasPictures && !(relay?.vision || (!relay && v.settings.useModel))) {
-      toast('请配对支持图片的电脑，或在设置里连接识图模型。')
+      toast('需连接识图模型')
       return
     }
     const request = new AbortController()
@@ -409,10 +451,21 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
         files: attached ? files : undefined,
         receipt: hasPictures && receipt,
         lastLedgerId: lastLedgerId.current,
-        ledgerState: async () => (await invoke('read', {})) as LedgerState,
-        ledger: (text, date) => ledger.answer(account, text, date),
+        ledgerState: web ? undefined : async () => (await invoke('read', {})) as LedgerState,
+        ledgerTopic: web ? undefined : lastLedgerTopic.current,
+        confirmLedger: web
+          ? undefined
+          : (data) =>
+              selectedTab.current === 'chat'
+                ? ledgerReview.request(data, request.signal)
+                : Promise.resolve(false),
       })
       if (request.signal.aborted) return
+      if (!web) lastLedgerTopic.current = result.ledgerTopic
+      if (result.cancelled) {
+        if (!web) setInput((old) => old || q)
+        return
+      }
       if (relay && (result.turn.trace.method === 'unavailable' || result.turn.action === 'settings'))
         void device.check()
       if (!result.volatile || result.write) {
@@ -483,10 +536,10 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     if (kind === 'history') setPanel('history')
     if (kind === 'entry') navigate('ledger', '记一笔')
     if (kind === 'ask') inputRef.current?.focus()
-    if (kind === 'spend') void send('本月支出按分类统计', 'local')
+    if (kind === 'spend') navigate('ledger')
     if (kind === 'remember') {
       if (privateMode || !v.settings.memory) {
-        toast('请先退出临时对话并开启长期记忆')
+        toast('请开启长期记忆')
         return
       }
       setInput('记住，')
@@ -511,13 +564,12 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       newChat()
       toast('本机数据已清除')
     } catch {
-      toast('清除未完成，请检查月簿权限后重试')
+      toast('清除失败')
     }
   }
   const loading = pending && (
-    <div className="thinking" role="status">
+    <div className="thinking" role="status" aria-label={pending.stage}>
       <i />
-      <span>{pending.stage}</span>
       <button onClick={() => controller.current?.abort()} aria-label="停止生成">
         <Square size={14} />
       </button>
@@ -546,7 +598,6 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
     go,
     finishCard,
   })
-  const ModeIcon = modes[mode][2]
   const openChat = !!turns.length || pending?.web === false || files.length > 0
   return (
     <div
@@ -555,6 +606,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       onClickCapture={tapClick}
       data-page={page}
       data-direction={direction}
+      data-update={update.phase === 'ready' || update.phase === 'native' ? 'ready' : undefined}
       className={'shell ' + (page === 'chat' && !openChat ? 'home' : '')}
     >
       <header className="bar">
@@ -562,7 +614,18 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           <Cat size={22} strokeWidth={1.7} />
         </span>
         <h1>{pageName[page]}</h1>
-        {page === 'chat' && privateMode && <span className="tag">临时</span>}
+        {page === 'chat' && (
+          <button
+            className="mode"
+            aria-haspopup="dialog"
+            aria-label={'回答方式，' + modes[mode][0] + (privateMode ? '，临时对话' : '')}
+            onClick={() => setPanel('mode')}
+          >
+            {privateMode && <LockKeyhole size={13} />}
+            <span>{modes[mode][0]}</span>
+            <ChevronDown size={13} />
+          </button>
+        )}
         {page === 'chat' && !openChat && (
           <IconButton label="打开搜索" icon={Search} onClick={() => navigate('web')} />
         )}
@@ -586,7 +649,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       </header>
       {page === 'chat' && (
         <>
-          <div className="page chat-log">
+          <div className="page chat-log" ref={log}>
             {!openChat ? (
               <Welcome
                 nickname={v.settings.nickname}
@@ -630,15 +693,6 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             )}
           </div>
           <div className="composer-wrap">
-            {mode !== 'auto' && !privateMode && (
-              <div className="mode-hint" role="status">
-                <ModeIcon size={14} />
-                {modes[mode][1]}
-              </div>
-            )}
-            {privateMode && (
-              <p className="private-hint">本次可连续追问，结束后不保留，不使用长期记忆。</p>
-            )}
             <div className="composer">
               {!!files.length && (
                 <>
@@ -649,22 +703,11 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                     remove={(i) => setFiles((old) => old.filter((_, idx) => idx !== i))}
                   />
 
-                  <div className="file-disclosure">
-                    {mode === 'local' ? (
-                      <button onClick={() => setMode('auto')}>
-                        {files.length} 份 · 仅可预览，切换到自动模式
-                        <ArrowUpRight size={14} />
-                      </button>
-                    ) : !canReadFiles ? (
-                      <button onClick={() => setPanel('settings')}>
-                        {files.length} 份 ·{' '}
-                        {restoring ? '等待电脑连接 · 管理连接' : '连接模型后可发送文件'}
-                        <ArrowUpRight size={14} />
-                      </button>
-                    ) : (
-                      files.length + ' 份 · 名称和文字发给模型，可在本会话追问'
-                    )}
-                  </div>
+                  {!canReadFiles && (
+                    <button className="text-btn" onClick={() => setPanel('settings')}>
+                      连接模型
+                    </button>
+                  )}
                 </>
               )}
               {pictures.length > 0 && (
@@ -707,46 +750,8 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                       {receipt ? <Check size={14} /> : <Plus size={14} />}小票记账
                     </button>
                   )}
-                  <p className="picture-hint">
-                    {receipt
-                      ? '这张图会发给模型提取账目。请先遮住账号，核对后再记账。'
-                      : '本轮图片交给模型，当前会话可沿用描述，原图不存历史。'}
-                  </p>
                 </>
               )}
-              <textarea
-                ref={inputRef}
-                aria-label="消息"
-                rows={1}
-                maxLength={3000}
-                placeholder={
-                  files.length
-                    ? '输入问题，留空发送可自动总结…'
-                    : mode === 'web' || mode === 'deep'
-                      ? '输入要查的公开问题…'
-                      : mode === 'local'
-                        ? '查询手机上的记忆或账目…'
-                        : relay || v.settings.useModel
-                          ? '今天想聊点什么？'
-                          : '搜索、记账，或记住一个偏好…'
-                }
-                value={input}
-                onChange={(e) => {
-                  setInput(e.target.value)
-                  if (!e.target.value.trim()) setVoiceDraft(false)
-                }}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === 'Enter' &&
-                    !e.nativeEvent.isComposing &&
-                    !e.shiftKey &&
-                    !window.matchMedia('(pointer: coarse)').matches
-                  ) {
-                    e.preventDefault()
-                    void send(input, mode, false, true)
-                  }
-                }}
-              />
               <div className="compose-actions">
                 <button
                   type="button"
@@ -757,33 +762,33 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                 >
                   <Plus size={22} />
                 </button>
-                <button className="mode" onClick={() => setPanel('mode')}>
-                  <ModeIcon size={16} />
-                  {modes[mode][0]}
-                  <ChevronDown size={14} />
-                </button>
-                <button
-                  aria-pressed={privateMode}
-                  className={'temporary ' + (privateMode ? 'on' : '')}
-                  disabled={busy}
-                  onClick={() => {
-                    const currentDraft = input
-                    newChat(!privateMode)
-                    setInput(currentDraft)
-                    setFiles(files)
-                    setVoiceDraft(voiceDraft)
-                    setWebTurn(undefined)
-                    setSearchText('')
-                    toast(privateMode ? '已恢复普通对话' : '已开启临时对话')
+                <textarea
+                  ref={inputRef}
+                  aria-label="消息"
+                  rows={1}
+                  maxLength={3000}
+                  placeholder="消息"
+                  value={input}
+                  onChange={(e) => {
+                    setInput(e.target.value)
+                    if (!e.target.value.trim()) setVoiceDraft(false)
                   }}
-                >
-                  <LockKeyhole size={15} />
-                  {privateMode ? '已临时' : '临时'}
-                </button>
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'Enter' &&
+                      !e.nativeEvent.isComposing &&
+                      !e.shiftKey &&
+                      !window.matchMedia('(pointer: coarse)').matches
+                    ) {
+                      e.preventDefault()
+                      void send(input, mode, false, true)
+                    }
+                  }}
+                />
                 <button
                   className="composer-tool speak"
                   type="button"
-                  disabled={busy || mode === 'local'}
+                  disabled={busy}
                   aria-label="语音输入"
                   onClick={() => {
                     window.dispatchEvent(new Event('mew-stop-reading'))
@@ -824,7 +829,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             <input
               aria-label="公开搜索词"
               value={searchText}
-              placeholder="输入公开关键词或问题"
+              placeholder="搜索"
               maxLength={180}
               onChange={(e) => setSearchText(e.target.value)}
               enterKeyHint="search"
@@ -927,53 +932,11 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             </>
           ) : (
             <>
-              <div className="panel guide search-intro">
-                <div className="tile blue">
-                  <ScanSearch />
+              {!recent.length && (
+                <div className="search-mark" aria-hidden="true">
+                  <Search size={40} strokeWidth={1.4} />
                 </div>
-                <h2>
-                  {
-                    {
-                      综合: '从网页找到出处',
-                      深搜: '拆开问题，多方核对',
-                      论文: '从原始出版记录出发',
-                      新闻: '只看有日期的报道',
-                    }[searchType]
-                  }
-                </h2>
-                <p>
-                  {searchType === '新闻'
-                    ? '默认只看最近 31 天。免密新闻源覆盖有限。'
-                    : '搜索词将提交给已启用的公开来源。不会附上你的个人记忆或账本。'}
-                </p>
-              </div>
-              <div className="section-title">
-                <h2>试着搜索</h2>
-              </div>
-              <div className="panel">
-                {['综合', '深搜', '论文', '新闻'].includes(searchType) &&
-                  (searchType === '深搜'
-                    ? ['比较木星和土星的直径', '对比北京和杭州的气候']
-                    : searchType === '论文'
-                      ? ['LongMemEval', 'Retrieval augmented generation']
-                      : searchType === '新闻'
-                        ? ['航天', '人工智能']
-                        : ['月球的平均半径是多少？', '杭州西湖', 'James Webb Space Telescope']
-                  ).map((q) => (
-                    <button
-                      key={q}
-                      className="line-link"
-                      onClick={() => {
-                        setSearchText(q)
-                        search(q)
-                      }}
-                    >
-                      <Search size={16} />
-                      {q}
-                      <ArrowUpRight size={16} />
-                    </button>
-                  ))}
-              </div>
+              )}
               {!!recent.length && !privateMode && v.settings.history && (
                 <>
                   <div className="section-title">
@@ -1017,7 +980,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             onClick={() => navigate(id)}
           >
             <Icon size={19} strokeWidth={id === page ? 1.9 : 1.65} />
-            <span>{label}</span>
+            {id === page && <span>{label}</span>}
           </button>
         ))}
       </nav>
@@ -1047,8 +1010,6 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
           }}
           remaining={3 - pictures.length}
           receipt={receipt}
-          local={mode === 'local'}
-          canSee={!!(relay?.vision || (!relay && v.settings.useModel))}
           voice={!!relay?.voice}
           toast={toast}
         />
@@ -1073,7 +1034,6 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             setInput((prev) => (prev + (prev ? ' ' : '') + text).slice(0, 3000))
             setAudioFile(undefined)
             setTool(undefined)
-            toast('语音已转为文字，核对后再发送')
           }}
         />
       )}
@@ -1100,13 +1060,40 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             if (files.length) {
               setFiles(files)
               setInput(input)
-              if (mode === 'local') setMode('local')
             }
           }}
         />
       )}
       {panel === 'settings' && (
         <Settings
+          update={update}
+          beforeApply={() => {
+            if (chat && !privateMode && v.settings.history) {
+              try {
+                sessionStorage.setItem('mewpa-update-chat', chat.id)
+              } catch {
+                /* 保存的对话仍在历史内。 */
+              }
+            }
+          }}
+          deferUpdate={
+            !!(
+              busy ||
+              input ||
+              files.length ||
+              pictures.length ||
+              voiceDraft ||
+              privateMode ||
+              transient.length ||
+              tool ||
+              pairing ||
+              external ||
+              searchText ||
+              keys.modelKey ||
+              keys.searchKey ||
+              (relay && !device.remembered)
+            )
+          }
           {...common}
           keys={keys}
           saveKeys={setKeys}
@@ -1135,11 +1122,7 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
             新建对话
             <ChevronRight size={16} />
           </button>
-          {!v.chats.length && (
-            <Empty title="还没有保留的对话" icon={MessageCircle}>
-              本机对话会显示在这里，临时对话和账目查询除外。
-            </Empty>
-          )}
+          {!v.chats.length && <Empty title="暂无对话" icon={MessageCircle} />}
           {v.chats.map((c) => (
             <div key={c.id} className="hist-row">
               <button onClick={() => newChat(false, c.id)}>
@@ -1174,9 +1157,8 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
       )}
       {panel === 'mode' && (
         <Sheet title="回答方式" onClose={() => setPanel(undefined)}>
-          {!!files.length && <p className="fine">文件问答不会联网检索。移除附件后可选择联网或深搜。</p>}
           {(Object.keys(modes) as Mode[]).map((key) => {
-            const [label, hint, Icon] = modes[key]
+            const [label, Icon] = modes[key]
             return (
               <button
                 key={key}
@@ -1189,16 +1171,35 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                 }}
               >
                 <Icon size={20} />
-                <span>
-                  {label}
-                  <small>{hint}</small>
-                </span>
+                <span>{label}</span>
                 {mode === key && <Check size={18} />}
               </button>
             )
           })}
+          <button
+            className="line-link switch-row temporary"
+            role="switch"
+            aria-checked={privateMode}
+            disabled={busy}
+            onClick={() => {
+              const draft = input
+              newChat(!privateMode)
+              setInput(draft)
+              setFiles(files)
+              setPictures(pictures)
+              setReceipt(receipt)
+              setVoiceDraft(voiceDraft)
+              setWebTurn(undefined)
+              setSearchText('')
+            }}
+          >
+            <LockKeyhole size={18} />
+            临时对话
+            <span className="switch-dot" />
+          </button>
         </Sheet>
       )}
+      {ledgerReview.sheet}
       {message && (
         <div className="toast" role="status">
           {message}

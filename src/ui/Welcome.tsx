@@ -8,7 +8,7 @@ interface Props {
   remember: boolean
   model: string
   paired: boolean
-  expiresAt?: number
+  expiresAt?: number | null
   privateMode: boolean
   start: (kind: string) => void
 }
@@ -51,9 +51,9 @@ export function Welcome({
     (paired && !!expiresAt && time >= expiresAt)
   const active = !expired && !!model && !reconnecting
   const title = loading
-    ? '正在检查连接'
+    ? '连接中'
     : connectionPhase === 'joining'
-      ? '正在重新连接'
+      ? '重连中'
       : connectionPhase === 'offline'
         ? '电脑暂时离线'
         : connectionPhase === 'revoked'
@@ -64,7 +64,7 @@ export function Welcome({
               ? '电脑已配对'
               : active
                 ? '已选择模型'
-                : '本机模式'
+                : '未连接'
   const commands = [
     ['search', '联网搜索', '联网查资料', Globe2],
     ['entry', '记一笔', '记一笔', BookmarkPlus],
@@ -97,7 +97,7 @@ export function Welcome({
               {active
                 ? model
                 : loading
-                  ? '正在打开助手'
+                  ? '正在连接'
                   : reconnecting
                     ? remembered
                       ? '已记住这台电脑'
@@ -113,19 +113,6 @@ export function Welcome({
             ))}
           </div>
         </div>
-        <p>
-          {loading
-            ? '正在读取本机的连接设置。'
-            : reconnecting
-              ? remembered
-                ? '会自动重试，月簿和记忆仍可使用。可在管理连接中更新地址。'
-                : '月簿和记忆仍可使用，恢复网络后可重试。'
-              : active
-                ? privateMode
-                  ? '临时对话不保存记录，也不读取个人记忆。'
-                  : '直接提问，或选择「联网」查找带来源的回答。'
-                : '现在可以搜索和记账，配对电脑后还能自由对话。'}
-        </p>
         <div className="status-buttons">
           {reconnecting && (
             <button

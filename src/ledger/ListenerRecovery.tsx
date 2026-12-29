@@ -91,13 +91,13 @@ export function ListenerRecovery({
       {status.authorized && status.connected && mode === 'ready' && (
         <p className="ml-linked" role="status">
           <CircleCheck size={18} />
-          监听已连接，正在等待新的支付通知。
+          已连接
         </p>
       )}
       {working && (
         <p className="ml-linking" role="status">
           <RefreshCw size={17} />
-          {mode === 'repair' ? '正在重新登记监听组件…' : '正在等待系统连接，约需 6 秒…'}
+          {mode === 'repair' ? '修复中…' : '连接中…'}
         </p>
       )}
       {!!error && (
@@ -114,11 +114,7 @@ export function ListenerRecovery({
         <>
           {stuck && (
             <p className="ml-slow" role="status">
-              {mode === 'failed' || status.listener === 'failed'
-                ? '系统暂时未接受请求。'
-                : '系统未确认连接，暂时收不到支付通知。'}
-              可修复 mewPA 的监听组件，不会清空账目。仍未连接时，请在系统设置里关闭再开启 mewPA
-              的通知使用权，然后返回这里。
+              {mode === 'failed' || status.listener === 'failed' ? '连接失败' : '监听未连接'}
             </p>
           )}
           <button
@@ -146,12 +142,7 @@ export function ListenerRecovery({
       {(status.backgroundRestricted ||
         (!working && status.authorized && !status.connected && (status.oppo || stuck))) && (
         <>
-          <p>
-            {status.backgroundRestricted ? '系统报告后台活动受限。' : ''}
-            {status.oppo
-              ? '在 OPPO 的应用信息或设置里搜索「应用耗电管理」，检查是否允许 mewPA 后台活动。若有自启动选项，也请检查。'
-              : '请在应用信息里检查后台运行限制。'}
-          </p>
+          <p>{status.backgroundRestricted ? '后台受限' : '检查后台权限'}</p>
           <button type="button" className="ml-link" onClick={() => void open(true)}>
             <Smartphone size={17} />
             打开 mewPA 应用信息
