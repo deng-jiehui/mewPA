@@ -779,6 +779,9 @@ export function App({ db, initial }: { db: DeviceVault; initial: Vault }) {
                   <FileCards
                     files={files}
                     question={input}
+                    chooseExcerpt={(excerptOnly) =>
+                      setFiles((old) => old.map((f) => ({ ...f, excerptOnly })))
+                    }
                     busy={false}
                     remove={(i) => setFiles((old) => old.filter((_, idx) => idx !== i))}
                   />

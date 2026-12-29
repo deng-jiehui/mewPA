@@ -83,7 +83,10 @@ class Generation {
           if (!this.ctl.signal.aborted) this.body = answer
         },
         (error) => {
-          this.failure = error instanceof NetworkError && error.status === 429 ? 429 : 502
+          this.failure =
+            error instanceof NetworkError && [400, 413, 422, 429].includes(error.status)
+              ? error.status
+              : 502
         },
       )
       .finally(() => {

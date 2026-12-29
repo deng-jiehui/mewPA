@@ -293,7 +293,7 @@ test('停止先于大请求到达时拒绝后续启动，校验模型、输出�
   src.write(frame('第一段'))
   const part = await first
   assert.deepEqual(part, {
-    connection: { model: 'demo', expiresAt: null, vision: true, streaming: true },
+    connection: { model: 'demo', expiresAt: null, vision: true, streaming: true, longFiles: true },
     id: active,
     offset: 0,
     delta: '第一段',

@@ -276,3 +276,33 @@ test('长文摘录不会从汉字的代理对中间切开，原文和发送字�
   assert.doesNotMatch(result.content, /[\uD800-\uDFFF]/u)
   assert.ok(result.content.length <= 15000)
 })
+
+test('工作表正文保留所有可见的字段边界，缺表和坏引用不可标为全文', async () => {
+  const workbook = {
+    'xl/workbook.xml':
+      '<workbook xmlns:r="urn:r"><sheets><sheet name="甲" r:id="rId1"/><sheet name="乙" r:id="rId2"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels':
+      '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>',
+    'xl/worksheets/sheet1.xml':
+      '<worksheet><sheetData><row><c t="inlineStr"><is><t>列一</t></is></c><c t="inlineStr"><is><t>备注&#9;中间&#10;结尾</t></is></c><c><v>9</v></c></row></sheetData></worksheet>',
+  }
+  const key = 'xl/worksheets/sheet2.xml'
+  const f = await readChatFile(
+    office('表.xlsx', {
+      ...workbook,
+      [key]: '<worksheet><sheetData><row><c><v>88</v></c></row></sheetData></worksheet>',
+    }),
+  )
+  assert.match(f.text, /列一\t"备注\t中间\n结尾"\t9/)
+  assert.match(f.text, /【工作表 · 乙】\n88/)
+  await assert.rejects(readChatFile(office('表.xlsx', workbook)), /工作表/)
+  await assert.rejects(
+    readChatFile(
+      office('表.xlsx', {
+        ...workbook,
+        [key]: '<worksheet><sheetData><row><c t="s"><v>98</v></c></row></sheetData></worksheet>',
+      }),
+    ),
+    /引用/,
+  )
+})

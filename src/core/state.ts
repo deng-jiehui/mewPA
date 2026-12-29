@@ -61,6 +61,7 @@ export interface Turn {
   modality?: MediaKind
   temporary?: boolean
   files?: import('./chatFiles').ChatFile[]
+  fileScope?: 'summary' | 'full' | 'excerpt'
   pictures?: string[]
   task?: import('../actions/device').DeviceAction | import('../actions/ledger').LedgerPlan
   id: string

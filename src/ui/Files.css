@@ -312,3 +312,94 @@
     animation: panel-in 0.24s ease-out both;
   }
 }
+
+/* 长文按页渲染，正文滚动与确认按钮分开，避免整表撑开底部面板。 */
+.document-body {
+  margin: 10px 0 0;
+  min-height: 48px;
+}
+.document-row {
+  display: block;
+  unicode-bidi: plaintext;
+}
+.document-row + .document-row {
+  border-top: 1px solid #dedfec;
+  padding-top: 7px;
+  margin-top: 7px;
+}
+.document-pager,
+.document-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.document-pager button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 14px;
+  color: var(--accent);
+}
+.document-pager button:disabled {
+  opacity: 0.3;
+}
+.document-line strong {
+  font-weight: 550;
+  color: var(--ink);
+}
+.document-line small {
+  font-size: 12px;
+}
+.document-preview:has(+ .primary) {
+  margin-bottom: 12px;
+}
+.statement-review .ledger-review-question {
+  margin: 12px 0;
+  max-height: 4.5em;
+  overflow: auto;
+  line-height: 1.5;
+}
+.statement-review .document-body,
+.statement-review .ledger-preview {
+  max-height: clamp(
+    105px,
+    calc(var(--sheet-viewport, 100dvh) - 466px - var(--safe-top) - var(--safe-bottom)),
+    34dvh
+  );
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 14px;
+  line-height: 1.65;
+  tab-size: 3;
+}
+.review-extra summary {
+  min-height: 44px;
+  line-height: 44px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 550;
+}
+.statement-review .ledger-review-actions {
+  position: sticky;
+  bottom: 0;
+  margin-top: 0;
+  padding: 10px 0;
+  background: #fff;
+}
+@media (max-height: 650px) {
+  .statement-review .ledger-review-question {
+    margin: 6px 0;
+    max-height: 3em;
+    font-size: 14px;
+  }
+  .statement-review .file-tabs {
+    margin: 7px 0;
+  }
+  .statement-review .ledger-destination {
+    font-size: 14px;
+  }
+}

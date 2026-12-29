@@ -1,10 +1,11 @@
 import { splitCSV } from '../ledger/bills'
 import { parseStatement, type Statement } from '../ledger/statement'
 import { bm25 } from './ranking'
+import { fileChars } from './fileWire'
 
 export const fileCount = 3
 export const fileLimitBytes = 12 * 1024 * 1024
-export const maxExtracted = 250000
+export const maxExtracted = fileChars
 const budget = 15000
 const textTypes =
   'txt md markdown csv tsv json jsonl log yaml yml xml ini srt py js ts tsx jsx java css sql cpp h c go rs sh'.split(
@@ -23,6 +24,7 @@ export interface ChatFile {
   text: string
   note?: string
   statement?: Statement
+  excerptOnly?: boolean
 }
 export type ExtractedText = Pick<ChatFile, 'text' | 'note' | 'statement'>
 export type FileExcerpt = { name: string; content: string; partial: boolean }
@@ -136,6 +138,21 @@ export async function readChatFile(file: File, signal?: AbortSignal): Promise<Ch
   )
     throw Error('未找到可核对的账单明细')
   return value
+}
+
+// 普通文件默认全量。仅在明确要求时使用按问题检索的节选。
+export function excerptRequested(files: ChatFile[], question: string) {
+  return (
+    files.some((f) => f.excerptOnly) ||
+    /(?:仅|只)(?:用|发|发送|传|看|取|读|提供|上传|分析)?(?:相关|文件|原文|关键)?(?:节选|片段)|(?:不发|不要发|别发)(?:完整文件|全文|原文)/.test(
+      question,
+    )
+  )
+}
+export function fileInput(files: ChatFile[], question: string) {
+  if (excerptRequested(files, question)) return excerpts(files, question)
+  checkFiles(files)
+  return files.map((file) => ({ name: file.name, content: file.text, partial: false }))
 }
 
 // 短文档全量发送，余下的上下文均分给较大的文档。为问题和消息头保留空间。

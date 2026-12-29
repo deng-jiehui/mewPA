@@ -1,6 +1,6 @@
 {
   "name": "mewpa",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "private": true,
   "type": "module",
   "description": "A mobile personal agent with on-device memory, web research, evolving preferences and a local ledger.",

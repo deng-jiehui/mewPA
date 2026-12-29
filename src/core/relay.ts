@@ -12,6 +12,7 @@ export const connection = z.object({
   voice: z.boolean().optional(),
   vision: z.boolean().optional(),
   streaming: z.boolean().optional(),
+  longFiles: z.boolean().optional(),
   expiresAt: z.number().int().positive().max(8640000000000000).nullable(),
   model: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/),
 })
@@ -122,7 +123,10 @@ const packet = z.object({
   delta: z.string().max(18000),
   done: z.boolean(),
 })
-export async function streamRelay(session: RelayOptions, task: { chat: object } | { vision: object }) {
+export async function streamRelay(
+  session: RelayOptions,
+  task: { chat: object } | { vision: object } | { document: object },
+) {
   const id = crypto.randomUUID()
   const { signal } = session
   signal?.throwIfAborted()

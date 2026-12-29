@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { chromium, webkit } from 'playwright'
+import { strToU8, zipSync } from 'fflate'
 import { buildPhone } from '../server/phone.ts'
 import { issueInvite } from '../server/access.ts'
 import { phoneApp, makeLink } from '../src/core/relay.ts'
@@ -185,9 +186,10 @@ try {
     '交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号\n2025-12-05 11:00:00,转账,本人,转账,支出,25.12,零钱,对方已收钱,wx-123\n2025-12-06 12:00:00,商户消费,保密店名,午餐,支出,19.10,零钱,支付成功,wx-234'
   await attach('文件', { name: '微信账单.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) })
   await send('这个可以吗？')
-  await button('确认发送').waitFor()
+  await button('发送整表').waitFor()
+  await tap('仅汇总')
   assert.equal(streams.length, 5)
-  await tap('确认发送')
+  await tap('发送汇总')
   await wait(() => streams.length === 6)
   await finish(5, '这份账单可以按月核对。')
   const follow = '12月份的开销里哪些是自己转给自己的？'
@@ -195,18 +197,110 @@ try {
   await tap('取消')
   await page.waitForFunction((q) => document.querySelector('.composer textarea').value === q, follow)
   await send(follow)
-  await button('确认发送').waitFor()
+  await button('发送整表').waitFor()
+  await tap('仅汇总')
   assert.equal(streams.length, 6)
   const preview = await page.locator('.ledger-preview').innerText()
   assert.match(preview, /标注本人.*25\.12/)
   assert.match(preview, /消费净额.*19\.10/)
-  await tap('确认发送')
+  await tap('发送汇总')
   await wait(() => streams.length === 7)
   assert.equal(messages[6][1].content, preview)
   assert.doesNotMatch(JSON.stringify(messages.slice(5)), /保密店名|wx-123|wx-234/)
   await finish(6, '消费净额 19.10 元，另有一笔标注本人的转账。')
+  await tap('新对话')
+  const rows = Array.from({ length: 651 }, (_, i) => [
+    '2025-02-01 10:00:00',
+    '商户消费',
+    '测试商店',
+    '书签',
+    '支出',
+    '1.00',
+    '零钱',
+    '支付成功',
+    'demo-' + (i + 1) + '-id',
+    '备注-' + (i + 1) + '-止',
+  ])
+  const all = [
+    [
+      '交易时间',
+      '交易类型',
+      '交易对方',
+      '商品',
+      '收/支',
+      '金额(元)',
+      '支付方式',
+      '当前状态',
+      '交易单号',
+      '备注',
+    ],
+    ...rows,
+  ]
+  const data = all
+    .map(
+      (cells) =>
+        '<row>' + cells.map((c) => '<c t="inlineStr"><is><t>' + c + '</t></is></c>').join('') + '</row>',
+    )
+    .join('')
+  const excel = zipSync({
+    'xl/workbook.xml': strToU8(
+      '<workbook xmlns:r="urn:r"><sheets><sheet name="测试表" r:id="rId1"/></sheets></workbook>',
+    ),
+    'xl/_rels/workbook.xml.rels': strToU8(
+      '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+    ),
+    'xl/worksheets/sheet1.xml': strToU8('<worksheet><sheetData>' + data + '</sheetData></worksheet>'),
+  })
+  await attach('文件', {
+    name: '样本.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: Buffer.from(excel),
+  })
+  await send('你能看到完整文件吗')
+  await button('发送整表').waitFor()
+  assert.equal(await button('整表').getAttribute('aria-pressed'), 'true')
+  const displayed = page.locator('dialog[open] .document-body')
+  assert.match(await displayed.innerText(), /demo-1-id/)
+  await tap('末页')
+  assert.match(await displayed.innerText(), /demo-651-id/)
+  await tap('仅汇总')
+  assert.equal(await displayed.count(), 0)
+  assert.doesNotMatch(await page.locator('dialog[open]').innerText(), /demo-|备注-65/)
+  await tap('整表')
+  const actual = []
+  while (true) {
+    actual.push(await displayed.textContent())
+    if (await button('下一页').isDisabled()) break
+    await tap('下一页')
+  }
+  assert.equal(streams.length, 7)
+  assert.ok(actual.join('') === '【工作表 · 测试表】\n' + all.map((row) => row.join('\t')).join('\n'))
+  await tap('发送整表')
+  await wait(() => streams.length === 8)
+  assert.ok(messages[7].some((m) => m.content === actual.join('')))
+  await finish(7, '看到当前文件的全部可见行。')
+  assert.match(await page.locator('.turn .file-details').last().innerText(), /已发整表/)
+  await send('第 326 行的备注是什么？')
+  await button('发送整表').waitFor()
+  await tap('取消')
+  assert.equal(streams.length, 8)
+  await input.fill('')
+  await tap('新对话')
+  const txt = '第一段\n' + '这是一段虚构的报告内容。\n'.repeat(1750) + '全文结束'
+  await attach('文件', { name: '长报告.txt', mimeType: 'text/plain', buffer: Buffer.from(txt) })
+  await tap('预览文件 长报告.txt')
+  assert.equal(await button('全文').getAttribute('aria-pressed'), 'true')
+  await tap('节选')
+  await tap('完成')
+  await send('帮我读报告。', 8)
+  assert.ok(messages[8].some((m) => m.content.includes('原文节选')))
+  assert.ok(!messages[8].some((m) => m.content.includes(txt)))
+  await finish(8, '已读获准的部分。')
   assert.deepEqual(errors, [])
-  console.log(engine.name(), '单击发送、中文输入、打断续问、停止、图片与文件归位、账单核对通过')
+  console.log(
+    engine.name(),
+    '单击发送、中文输入、打断续问、停止、图片与文件归位、整表与汇总、长文件选择通过',
+  )
 } finally {
   await browser.close()
   await api.close()

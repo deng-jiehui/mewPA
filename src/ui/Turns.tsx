@@ -340,6 +340,18 @@ export function ResponseView({
               ))}
             </>
           )}
+          {t.fileScope && (
+            <p className="fine">
+              本轮发送 ·{' '}
+              {t.fileScope === 'summary'
+                ? '仅汇总'
+                : t.fileScope === 'excerpt'
+                  ? '文件节选'
+                  : t.trace.financial
+                    ? '整表及核算结果'
+                    : '全部提取文字'}
+            </p>
+          )}
           {t.trace.context && (
             <>
               <h3>会话上下文</h3>

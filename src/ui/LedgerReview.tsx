@@ -1,11 +1,68 @@
 import { useState } from 'react'
-import { Send, Wallet } from 'lucide-react'
-import type { LedgerPreview } from '../core/ledgerChat'
+import { FileSpreadsheet, Send, Wallet } from 'lucide-react'
+import type { LedgerConsent, LedgerPreview } from '../core/ledgerChat'
 import { Sheet } from './kit'
+import { DocumentText } from './DocumentText'
 
 interface Review {
   data: LedgerPreview
-  decide: (allowed: boolean) => void
+  decide: (allowed: LedgerConsent) => void
+}
+
+function ConfirmLedger({ data, decide }: Review) {
+  const file = data.source === '账单文件'
+  const [full, setFull] = useState(!!data.fullText && !data.summaryOnly)
+  const Icon = file ? FileSpreadsheet : Wallet
+  return (
+    <Sheet title={file ? '核对账单文件' : '核对月簿'} onClose={() => decide(false)}>
+      <div className={'ledger-review' + (file ? ' statement-review' : '')}>
+        <div className="ledger-destination">
+          <Icon size={20} />
+          <div>
+            <strong>{data.model}</strong>
+            <small>{data.host}</small>
+          </div>
+        </div>
+        <div className="ledger-review-question">{data.question}</div>
+        {data.fullText && (
+          <div role="group" aria-label="本次发送范围" className="file-tabs">
+            <button type="button" aria-pressed={full} onClick={() => setFull(true)}>
+              整表
+            </button>
+            <button type="button" aria-pressed={!full} onClick={() => setFull(false)}>
+              仅汇总
+            </button>
+          </div>
+        )}
+        {full && data.fullText ? (
+          <>
+            <div className="document-line">
+              <strong>含对方、备注和单号</strong>
+              <small>{data.fullText.length.toLocaleString('zh-CN')} 字</small>
+            </div>
+            <DocumentText text={data.fullText} rows />
+            <details className="review-extra">
+              <summary>附带核算结果</summary>
+              <div className="ledger-preview">{data.text}</div>
+            </details>
+          </>
+        ) : (
+          <div className="ledger-preview" aria-label="待发送数据">
+            {data.text}
+          </div>
+        )}
+        <div className="ledger-review-actions">
+          <button className="soft-btn" onClick={() => decide(false)}>
+            取消
+          </button>
+          <button className="primary" onClick={() => decide(full ? 'full' : true)}>
+            <Send size={16} />
+            {file ? (full ? '发送整表' : '发送汇总') : '确认发送'}
+          </button>
+        </div>
+      </div>
+    </Sheet>
+  )
 }
 
 // 每次请求独立确认。关闭、返回和切换对话均视为取消，不记住授权。
@@ -13,48 +70,20 @@ export function useLedgerReview() {
   const [review, setReview] = useState<Review>()
   function request(data: LedgerPreview, signal: AbortSignal) {
     if (signal.aborted) return Promise.resolve(false)
-    return new Promise<boolean>((resolve) => {
+    return new Promise<LedgerConsent>((resolve) => {
       let finished = false
       const abort = () => decide(false)
-      function decide(yes: boolean) {
+      function decide(yes: LedgerConsent) {
         if (finished) return
         finished = true
         signal.removeEventListener('abort', abort)
         setReview(undefined)
-        resolve(yes && !signal.aborted)
+        resolve(signal.aborted ? false : yes)
       }
       signal.addEventListener('abort', abort, { once: true })
       setReview({ data, decide })
     })
   }
-  const sheet = review && (
-    <Sheet
-      title={review.data.source === '账单文件' ? '核对账单文件' : '核对月簿'}
-      onClose={() => review.decide(false)}
-    >
-      <div className="ledger-review">
-        <div className="ledger-destination">
-          <Wallet size={20} />
-          <div>
-            <strong>{review.data.model}</strong>
-            <small>{review.data.host}</small>
-          </div>
-        </div>
-        <div className="ledger-review-question">{review.data.question}</div>
-        <div className="ledger-preview" aria-label="待发送数据">
-          {review.data.text}
-        </div>
-        <div className="ledger-review-actions">
-          <button className="soft-btn" onClick={() => review.decide(false)}>
-            取消
-          </button>
-          <button className="primary" onClick={() => review.decide(true)}>
-            <Send size={16} />
-            确认发送
-          </button>
-        </div>
-      </div>
-    </Sheet>
-  )
+  const sheet = review && <ConfirmLedger {...review} />
   return { request, sheet }
 }

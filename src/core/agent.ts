@@ -9,8 +9,9 @@ import { subjectOf, weatherIntent, needsCity } from './publicTopics'
 import { appendTurn, audienceFor, combineChat, attachmentReference, missingAnswer } from './context'
 import { askFiles, askModel } from './model'
 import { NetworkError } from './http'
-import { StatementError, wantsTransfers, type Statement } from '../ledger/statement'
-import { checkFiles, excerpts, filePrompt, type ChatFile } from './chatFiles'
+import { StatementError, wantsTransfers } from '../ledger/statement'
+import { FileDeliveryError } from './fileWire'
+import { checkFiles, fileInput, filePrompt, type ChatFile } from './chatFiles'
 import { deviceAction } from '../actions/device'
 import { ledgerIntent, ledgerMutation, planLedger } from '../actions/ledger'
 import {
@@ -179,18 +180,19 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
     turn.localOnly = !!opts.private
     return { turn, write: opts.write, volatile: !!opts.private || temp || !setup.history }
   }
-  async function financialAnswer(statement?: Statement): Promise<Result> {
+  async function financialAnswer(statement?: ChatFile): Promise<Result> {
     trace.financial = true
     try {
       const result = await queryLedger(setup, question, session, date, statement)
       if (result.cancelled) return { ...finish('', { private: true }), cancelled: true }
       trace.method = 'model'
+      if ('fileScope' in result && result.fileScope) turn.fileScope = result.fileScope
       return { ...finish(result.answer, { private: true }), ledgerTopic: result.topic }
     } catch (error) {
       if (session.signal?.aborted) throw error
       trace.method = 'protected'
       const reason =
-        error instanceof StatementError
+        error instanceof StatementError || error instanceof FileDeliveryError
           ? error.message
           : error instanceof NetworkError && error.status === 429
             ? '模型服务限流，请稍后重试'
@@ -221,9 +223,9 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       if (!session.confirmLedger) return finish('请先核对账单', { private: true })
       turn.modality = 'file'
       turn.files = session.files
-      return financialAnswer(session.files[0].statement)
+      return financialAnswer(session.files[0])
     }
-    const data = excerpts(session.files, question)
+    const data = fileInput(session.files, question)
     session.step?.(data.some((f) => f.partial) ? '正在分析文件节选' : '正在分析文件')
     let answer: string
     try {
@@ -232,9 +234,11 @@ export async function runAgent(v: Vault, input: string, session: Session): Promi
       answer = await askFiles(setup, session, question, data, sameChat, trace)
     } catch (error) {
       if (session.signal?.aborted) throw error
+      if (error instanceof FileDeliveryError) throw error
       throw Error(session.relay ? relayMessage(error) : '文件分析失败')
     }
     turn.modality = 'file'
+    turn.fileScope = data.some((f) => f.partial) ? 'excerpt' : 'full'
     turn.files = session.files
     trace.method = 'model'
     return finish(answer, { private: true })

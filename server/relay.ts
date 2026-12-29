@@ -9,6 +9,7 @@ import { visionPayload, visionSchema } from '../src/core/multimodal'
 import { decodePCM } from './voice/recognize'
 import { DeviceAccess, type Grant } from './access'
 import { Generations } from './generations'
+import { documentLimits } from '../src/core/fileWire'
 import { streamCompletion } from '../src/core/stream'
 
 export interface RelayOptions {
@@ -45,7 +46,7 @@ const publicSources = new Set([
   'api.spaceflightnewsapi.net',
   'www.chinanews.com.cn',
 ])
-const chatPayload = (stream: boolean) =>
+const chatPayload = (stream: boolean, document = false) =>
   z
     .strictObject({
       model: z.string().min(1).max(120),
@@ -55,21 +56,30 @@ const chatPayload = (stream: boolean) =>
         .array(
           z.strictObject({
             role: z.enum(['system', 'user', 'assistant']),
-            content: z.string().min(1).max(16000),
+            content: z
+              .string()
+              .min(1)
+              .max(document ? documentLimits.message : 16000),
           }),
         )
-        .min(1)
-        .max(10),
+        .min(document ? 3 : 1)
+        .max(document ? documentLimits.parts : 10),
     })
     .refine(
       (d) =>
         d.messages.at(-1)?.role === 'user' &&
-        d.messages.every((m, i) => i === 0 || m.role !== 'system') &&
-        d.messages.reduce((n, m) => n + m.content.length, 0) <= 22000,
+        (document
+          ? d.messages.every((m, i) => m.role === (i === 0 ? 'system' : 'user')) &&
+            d.messages[0].content.length <= 2048 &&
+            d.messages.at(-1)!.content.length <= 3100
+          : d.messages.every((m, i) => i === 0 || m.role !== 'system')) &&
+        d.messages.reduce((n, m) => n + m.content.length, 0) <=
+          (document ? documentLimits.total : 22000),
     )
 const chatSchema = chatPayload(false)
 const streamRequest = z.union([
   z.strictObject({ op: z.literal('start'), id: z.uuid(), chat: chatPayload(true) }),
+  z.strictObject({ op: z.literal('start'), id: z.uuid(), document: chatPayload(true, true) }),
   z.strictObject({ op: z.literal('start'), id: z.uuid(), vision: visionSchema }),
   z.strictObject({ op: z.literal('read'), id: z.uuid(), offset: z.number().int().min(0).max(18000) }),
   z.strictObject({ op: z.literal('stop'), id: z.uuid() }),
@@ -116,7 +126,7 @@ export function buildRelay(options: RelayOptions) {
     model,
     expiresAt,
     ...(options.vision ? { vision: true } : {}),
-    ...(options.streaming ? { streaming: true } : {}),
+    ...(options.streaming ? { streaming: true, longFiles: true } : {}),
     ...(options.transcribe ? { voice: true } : {}),
   }
   const app = buildAPI(options, options.streaming ? new Set([...paths, '/v1/stream']) : paths)
@@ -172,13 +182,16 @@ export function buildRelay(options: RelayOptions) {
         const input =
           'chat' in command
             ? command.chat
-            : options.vision && !command.vision.receipt
-              ? visionPayload(model, command.vision)
-              : undefined
+            : 'document' in command
+              ? command.document
+              : options.vision && !command.vision.receipt
+                ? visionPayload(model, command.vision)
+                : undefined
         if (
           !input ||
           input.model !== model ||
-          ('chat' in command && Buffer.byteLength(JSON.stringify(input)) > 65536)
+          ('chat' in command && Buffer.byteLength(JSON.stringify(input)) > 65536) ||
+          ('document' in command && Buffer.byteLength(JSON.stringify(input)) > documentLimits.bytes)
         )
           return fail(reply, 400)
         const chunk = await pool.start(command.id, (show, signal) => {

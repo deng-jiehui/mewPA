@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { readJSON, trustedEndpoint } from './http'
+import { NetworkError, readJSON, trustedEndpoint } from './http'
+import { FileDeliveryError, longDocument } from './fileWire'
 import { streamCompletion } from './stream'
 import { relayCall, streamRelay, type RelayOptions } from './relay'
 import type { Settings, Evidence, Memory, Chat, Routine, Trace, MediaReference } from './state'
@@ -71,6 +72,27 @@ export async function complete(settings: Settings, session: Wire, messages: Mess
   if (!answer || answer.length > 18000 || /<think>/i.test(answer)) throw Error('未收到完整正文')
   return answer
 }
+// 大文件使用专用的配对消息，单次提交全文。上游拒绝时不能无提示地改发节选。
+export async function completeFile(settings: Settings, session: Wire, messages: Message[]) {
+  const large = longDocument(messages)
+  try {
+    if (large && session.relay) {
+      validateModel(settings)
+      if (!session.relay.streaming || !session.relay.longFiles)
+        throw new FileDeliveryError('请更新电脑端并重新配对，或缩小发送范围')
+      return await streamRelay(session, {
+        document: { model: settings.model.trim(), messages, max_tokens: 2304, stream: true },
+      })
+    }
+    return await complete(settings, session, messages)
+  } catch (error) {
+    session.signal?.throwIfAborted()
+    if (error instanceof NetworkError && [400, 413, 422].includes(error.status))
+      throw new FileDeliveryError('模型未接收全文，请拆分或改发汇总、节选')
+    throw error
+  }
+}
+
 export async function testModel(settings: Settings, session: Wire) {
   return complete(settings, session, [{ role: 'user', content: '请只回答“已连接”。' }])
 }
@@ -99,7 +121,7 @@ export async function askFiles(
         '文件 ' +
         (i + 1) +
         '（' +
-        (file.partial ? '原文节选' : '提取文字') +
+        (file.partial ? '原文节选' : '全部提取文字') +
         '） ' +
         file.name +
         '\n' +
@@ -111,9 +133,9 @@ export async function askFiles(
     const { fitMessages } = await import('./contextPlan')
     const plan = fitMessages(messages, chat, trace.audience, session.relay, question)
     if (plan.stats.recent || plan.stats.summarized) trace.context = plan.stats
-    return complete(settings, session, plan.messages)
+    return completeFile(settings, session, plan.messages)
   }
-  return complete(settings, session, messages)
+  return completeFile(settings, session, messages)
 }
 
 export async function askModel(

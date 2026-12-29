@@ -167,10 +167,12 @@ test('长文件问答复用现有电脑加密通道，中文问题和多个文�
   assert.equal(result.turn.answer, '这份文档有三项工作。')
   assert.equal(upstream.length, 1)
   const { messages } = upstream[0].payload
-  assert.ok(messages.every((m: { content: string }) => m.content.length <= 16000))
+  assert.equal(result.turn.fileScope, 'full')
+  for (const file of files)
+    assert.ok(messages.some((m: { content: string }) => m.content.endsWith(file.text)))
   assert.match(JSON.stringify(messages), /第一份/)
   assert.match(JSON.stringify(messages), /第三份/)
-  assert.match(JSON.stringify(messages), /节选/)
+  assert.doesNotMatch(JSON.stringify(messages), /原文节选|…节选…/)
   assert.doesNotMatch(frames.join(''), /第一份|费用标准|按文档说明/)
   const second = await runAgent(v, '', {
     relay,
@@ -178,4 +180,9 @@ test('长文件问答复用现有电脑加密通道，中文问题和多个文�
   })
   assert.match(second.turn.question, /总结|概括/)
   assert.equal(upstream.length, 2)
+  const selected = await runAgent(v, '仅发送节选', { relay, files })
+  assert.equal(selected.turn.fileScope, 'excerpt')
+  const parts = upstream[2].payload.messages
+  assert.ok(parts.every((m: { content: string }) => m.content.length <= 16000))
+  assert.match(JSON.stringify(parts), /原文节选/)
 })

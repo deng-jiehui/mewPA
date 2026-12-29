@@ -81,7 +81,7 @@ test('配对、对话、搜索和状态查询通过加密的公网请求往返�
   await relayCall({ relay }, 'search', { query: '西湖', deep: false, official: false })
   const status = await relayCall({ relay }, 'status', {})
   assert.deepEqual(status, {
-    connection: { model: 'model-A', expiresAt: relay.expiresAt, streaming: true },
+    connection: { model: 'model-A', expiresAt: relay.expiresAt, streaming: true, longFiles: true },
   })
   assert.equal(raw.length, 4)
   assert.equal(upstream.filter((u) => u.includes('upstream.example')).length, 1)
@@ -128,6 +128,6 @@ test('同一配对在一分钟内超过旧的 20 次模型、40 次检索及 120
   assert.equal(upstream.filter((u) => u.startsWith('https://api.mwmbl.org/')).length, 125)
   assert.ok(!('chats' in relay || 'searches' in relay))
   assert.deepEqual(await relayCall({ relay }, 'status', {}), {
-    connection: { model: relay.model, expiresAt: relay.expiresAt, streaming: true },
+    connection: { model: relay.model, expiresAt: relay.expiresAt, streaming: true, longFiles: true },
   })
 })

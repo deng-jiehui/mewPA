@@ -11,8 +11,10 @@ import {
   ScanText,
   X,
 } from 'lucide-react'
-import { displaySize, excerpts, fileBudgets, type ChatFile } from '../core/chatFiles'
+import { displaySize, excerpts, excerptRequested, fileBudgets, type ChatFile } from '../core/chatFiles'
 import { Sheet } from './kit'
+import type { Turn } from '../core/state'
+import { DocumentText } from './DocumentText'
 
 const table = ['csv', 'tsv', 'xlsx']
 function Mark({ file }: { file: ChatFile }) {
@@ -33,15 +35,24 @@ interface Props {
   busy: boolean
   remove?: (i: number) => void
   reuse?: () => void
+  scope?: Turn['fileScope']
+  chooseExcerpt?: (selected: boolean) => void
 }
-export function FileCards({ files, question, busy, remove, reuse }: Props) {
+export function FileCards({ files, question, busy, remove, reuse, scope, chooseExcerpt }: Props) {
   const [index, setIndex] = useState<number>()
-  const [full, setFull] = useState(false)
+  const [showOriginal, setShowOriginal] = useState(false)
+  const shortened = scope ? scope === 'excerpt' : excerptRequested(files, question)
+  const forced = excerptRequested([], question)
   const limits = fileBudgets(files)
   const chosen = index === undefined ? undefined : files[index]
+  const variable =
+    chosen && index !== undefined && !chosen.statement && chosen.text.length > limits[index]
   const preview = useMemo(
-    () => (index === undefined ? undefined : excerpts(files, question)[index]),
-    [index, files, question],
+    () =>
+      index !== undefined && variable && shortened && !showOriginal
+        ? excerpts(files, question)[index]
+        : undefined,
+    [index, files, question, variable, shortened, showOriginal],
   )
   const draft = !!remove
   return (
@@ -54,7 +65,7 @@ export function FileCards({ files, question, busy, remove, reuse }: Props) {
               aria-label={'预览文件 ' + f.name}
               onClick={() => {
                 setIndex(i)
-                setFull(false)
+                setShowOriginal(false)
               }}
             >
               <Mark file={f} />
@@ -63,11 +74,19 @@ export function FileCards({ files, question, busy, remove, reuse }: Props) {
                 <small>
                   {f.format.toUpperCase()} · {displaySize(f.size)} ·{' '}
                   {f.statement ? (
-                    <em>账单 · {f.statement.rows.length} 笔</em>
-                  ) : f.text.length > limits[i] ? (
-                    <em>按问题节选</em>
+                    <em>
+                      {scope === 'full'
+                        ? '已发整表'
+                        : scope === 'summary'
+                          ? '仅发汇总'
+                          : '账单 · ' + f.statement.rows.length + ' 笔'}
+                    </em>
+                  ) : f.text.length > limits[i] && shortened ? (
+                    <em>{scope ? '已发节选' : '按问题节选'}</em>
                   ) : (
-                    f.text.length.toLocaleString('zh-CN') + ' 字'
+                    <em>
+                      {scope ? '已发全文' : '全文'} · {f.text.length.toLocaleString('zh-CN')} 字
+                    </em>
                   )}
                 </small>
               </span>
@@ -93,7 +112,7 @@ export function FileCards({ files, question, busy, remove, reuse }: Props) {
           <ArrowUpRight size={15} />
         </button>
       )}
-      {chosen && preview && (
+      {chosen && (
         <Sheet title="文件预览" onClose={() => setIndex(undefined)}>
           <div className="file-title">
             <Mark file={chosen} />
@@ -104,25 +123,58 @@ export function FileCards({ files, question, busy, remove, reuse }: Props) {
               </small>
             </div>
           </div>
-          {!chosen.statement && preview.partial && (
-            <div className="file-tabs">
-              <button aria-pressed={!full} onClick={() => setFull(false)}>
-                {draft ? '本次发送' : '已发送节选'}
-              </button>
-              <button aria-pressed={full} onClick={() => setFull(true)}>
-                提取全文
-              </button>
+          {variable && ((draft && chooseExcerpt) || shortened) && (
+            <div className="file-tabs" role="group" aria-label={draft ? '发送范围' : '查看内容'}>
+              {draft && chooseExcerpt ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={forced}
+                    aria-pressed={!shortened}
+                    onClick={() => chooseExcerpt(false)}
+                  >
+                    全文
+                  </button>
+                  <button type="button" aria-pressed={shortened} onClick={() => chooseExcerpt(true)}>
+                    节选
+                  </button>
+                </>
+              ) : shortened ? (
+                <>
+                  <button
+                    type="button"
+                    aria-pressed={!showOriginal}
+                    onClick={() => setShowOriginal(false)}
+                  >
+                    本轮节选
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={showOriginal}
+                    onClick={() => setShowOriginal(true)}
+                  >
+                    原文
+                  </button>
+                </>
+              ) : null}
             </div>
           )}
-          {!chosen.statement && preview.partial && <small>{draft ? '仅发送节选' : '已发送节选'}</small>}
           {chosen.statement ? (
-            <small>只发送确认的数据</small>
+            <small>
+              {scope === 'full'
+                ? '本轮已发送整表'
+                : scope === 'summary'
+                  ? '本轮仅发汇总 · 下方为原表'
+                  : '发送前核对范围'}
+            </small>
           ) : (
             chosen.note && <small>{chosen.note}</small>
           )}
-          <pre key={String(full)} className="file-text" tabIndex={0}>
-            {full || chosen.statement ? chosen.text : preview.content}
-          </pre>
+          <DocumentText
+            key={String(shortened && !showOriginal)}
+            text={preview?.content ?? chosen.text}
+            rows={!!chosen.statement}
+          />
           <button className="primary" type="button" onClick={() => setIndex(undefined)}>
             完成
           </button>

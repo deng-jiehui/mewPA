@@ -118,6 +118,7 @@ const Message = memo(function Message({
       {t.files && (
         <FileCards
           files={t.files}
+          scope={t.fileScope}
           question={t.question}
           busy={busy}
           reuse={() => events.current.reuse(t.files!)}

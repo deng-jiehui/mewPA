@@ -88,8 +88,7 @@ function refs(parts: Parts, kind: 'xl' | 'ppt') {
       ''
     const path = paths.get(id)
     if (!path) {
-      if (sheet) continue
-      throw Error('无法核对幻灯片顺序。')
+      throw Error(sheet ? '可见工作表缺失或格式不受支持，请重新导出。' : '无法核对幻灯片顺序。')
     }
     if (used.has(path)) throw Error('文档部件重复引用，请重新导出。')
     used.add(path)
@@ -158,6 +157,11 @@ function stringValue(e: Element) {
     .map((t) => t.textContent || '')
     .join('')
 }
+// 用带引号的制表符分隔格式保留多行备注、对账单号中的制表符及空列。
+function cellText(value: string) {
+  return /[\t\n\r"]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value
+}
+
 function excel(parts: Parts): ExtractedText {
   let statement: Statement | undefined
   const strings = parts['xl/sharedStrings.xml']
@@ -192,13 +196,13 @@ function excel(parts: Parts): ExtractedText {
         const type = cell.getAttribute('t')
         const val = nodes(cell, 'v')[0]?.textContent || ''
         if (nodes(cell, 'f').length) formulas = true
+        if (type === 's' && (!/^\d+$/.test(val) || !(Number(val) in strings)))
+          throw Error('表格文字引用无效，请重新导出。')
         const value =
           type === 'inlineStr'
             ? stringValue(cell)
             : type === 's'
-              ? /^\d+$/.test(val)
-                ? strings[Number(val)] || ''
-                : ''
+              ? strings[Number(val)]
               : type === 'b'
                 ? val === '1'
                   ? 'TRUE'
@@ -214,7 +218,7 @@ function excel(parts: Parts): ExtractedText {
           lines.push('【工作表 · ' + sheet.label + '】')
           named = true
         }
-        lines.push(cells.join('\t'))
+        lines.push(cells.map(cellText).join('\t'))
         visible.push(cells)
       }
     }
