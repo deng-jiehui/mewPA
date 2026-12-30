@@ -6,7 +6,8 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { protectedWriter, retryDelay } from './connection'
-import { issueInvite } from './access'
+import { issueInvite, persistentGrant } from './access'
+import { publishAddress } from './address'
 import { offlineVoice } from './voice/recognize'
 import { buildPhone } from './phone'
 import { pairingCard, parsePublicOrigin, readSettings, tunnelEnv } from './trial'
@@ -22,13 +23,23 @@ async function main() {
     process.env.MEWPA_TRIAL_ROOT || join(process.env.LOCALAPPDATA || homedir(), 'mewPA', 'PhoneTrial'),
   )
   await mkdir(base, { recursive: true, mode: 0o700 })
-  const folder = join(base, 'connect-' + Date.now())
-  await mkdir(folder, { mode: 0o700 })
+  const permanent = process.env.MEWPA_PERSIST === '1' && settings.expiresAt === null
+  const folder = join(base, permanent ? 'trusted' : 'connect-' + Date.now())
+  await mkdir(folder, { recursive: permanent, mode: 0o700 })
   const work = join(folder, 'client')
-  await mkdir(work, { mode: 0o700 })
-  const invite = issueInvite()
+  await mkdir(work, { recursive: permanent, mode: 0o700 })
+  const grant = permanent ? persistentGrant(folder) : { invite: issueInvite(), addressId: undefined }
+  const { invite } = grant
+  const directory = process.env.MEWPA_PUBLISH_ADDRESS === '1' ? grant.addressId : undefined
   const transcribe = offlineVoice()
-  const app = buildPhone({ ...settings, invite, vision: true, transcribe, fileTools: true })
+  const app = buildPhone({
+    ...settings,
+    ...grant,
+    addressId: directory,
+    vision: true,
+    transcribe,
+    fileTools: true,
+  })
   console.log('图片已启用 · 本机语音转写' + (transcribe ? '已启用' : '未安装'))
   const location = await app.listen({ port: 0, host: '127.0.0.1' })
   const port = Number(new URL(location).port)
@@ -38,11 +49,36 @@ async function main() {
     failures = 0
   let retry: NodeJS.Timeout | undefined
   let jobs = Promise.resolve()
+  let pushed = false
+  let pending = Promise.resolve()
+  function announce(address: string, owner: ChildProcess) {
+    if (!directory) return
+    const valid = () => running && child === owner
+    const id = directory
+    const publish = async () => {
+      if (!valid()) return
+      try {
+        await publishAddress(invite, id, address + '/v1', valid)
+      } catch {
+        if (valid())
+          setTimeout(() => {
+            if (valid()) announce(address, owner)
+          }, 60000).unref()
+        return
+      }
+      if (valid()) {
+        pushed = true
+        await note('ready')
+      }
+    }
+    pending = pending.then(publish, publish)
+  }
   const note = (state: string) =>
     save(
       'status.json',
       JSON.stringify({
         state,
+        pushed,
         pid: process.pid,
         expiresAt: settings.expiresAt,
         port,
@@ -102,7 +138,9 @@ async function main() {
           if (!running || current !== child) return
           await save('pairing.html', card.html)
           await save('pairing.png', card.png)
+          pushed = false
           await note('ready')
+          announce(address, current)
           if (!failures)
             console.log('请在电脑上打开试用目录中的 pairing.html。请勿分享，按 Ctrl+C 可立即停止。')
         })

@@ -9,6 +9,10 @@ const codePattern = /^mew_i1_[a-zA-Z0-9_-]{43}$/
 const tokenPattern = /^mew_s1_[a-zA-Z0-9_-]{43}$/
 export type Invitation = { endpoint: string; invite: string }
 export const connection = z.object({
+  directory: z
+    .string()
+    .regex(/^[a-f0-9]{32}$/)
+    .optional(),
   voice: z.boolean().optional(),
   vision: z.boolean().optional(),
   streaming: z.boolean().optional(),

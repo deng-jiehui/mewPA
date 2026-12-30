@@ -20,8 +20,12 @@ const message = z.strictObject({
 })
 
 export function buildPhone(opts: Omit<RelayOptions, 'accounts'> & Grant) {
-  const { invite, ...settings } = opts
-  const local = buildRelay({ ...settings, streaming: true, accounts: [{ invite }] })
+  const { invite, lease, saveLease, addressId, ...settings } = opts
+  const local = buildRelay({
+    ...settings,
+    streaming: true,
+    accounts: [{ invite, lease, saveLease, addressId }],
+  })
   const key = channelKey(invite)
   const used = new Map<string, number>()
   // 只有加密传输层监听端口。业务路由在进程内分发，不开放第二个端口。

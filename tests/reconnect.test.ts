@@ -1,4 +1,11 @@
 import { test, type TestContext } from 'node:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { persistentGrant } from '../server/access'
+import { addressRecord } from '../src/core/remember'
+import { audienceFor } from '../src/core/context'
+import { fresh } from '../src/core/state'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import { issueInvite } from '../server/access'
@@ -9,12 +16,99 @@ import type { Fetcher } from '../src/core/http'
 
 const origin = 'https://deng-jiehui.github.io'
 const address = 'https://phone-a.tunnelmole.net/v1'
-async function fixture(t: TestContext, expiresAt: number | null = Date.now() + 3600000) {
+test('站点发布排队时从同一分支取回密文，公共站点无权撤销配对', async (t) => {
+  const id = 'b'.repeat(32)
+  const f = await fixture(t, null, id)
+  const next = 'https://phone-next.tunnelmole.net/v1'
+  f.move(next)
+  const old = await addressRecord(f.invite, id, address)
+  const latest = await addressRecord(f.invite, id, next)
+  await assert.rejects(
+    reconnectDevice(f.record, origin, async () => new Response('', { status: 401 })),
+    /无法更新电脑地址/,
+  )
+  const r = await reconnectDevice(f.record, origin, async (url, options) => {
+    if (options?.method === 'GET') {
+      assert.equal(new Headers(options.headers).has('authorization'), false)
+      return new Response(String(url).includes('raw.githubusercontent.com') ? latest : old)
+    }
+    return f.fetcher(url, options)
+  })
+  assert.equal(r.endpoint, next)
+  assert.equal(r.token, f.session.token)
+})
+test('地址变更从密文找回，仍需原电脑应答；重开后沿用新地址和附件授权', async (t) => {
+  const f = await fixture(t, null, 'a'.repeat(32))
+  const directory = 'a'.repeat(32)
+  const session = { ...f.session, directory }
+  const saved = await rememberDevice(session, f.invite, origin)
+  const next = 'https://phone-b.tunnelmole.net/v1'
+  f.move(next)
+  const box = await addressRecord(f.invite, directory, next)
+  assert.ok(!box.includes('phone-b') && !box.includes(f.invite))
+  let reads = 0
+  const network: Fetcher = async (url, init) => {
+    if (String(url).startsWith(origin + '/mewPA/route-' + directory + '.txt?')) {
+      reads++
+      return new Response(box)
+    }
+    return f.fetcher(url, init)
+  }
+  const restored = await reconnectDevice(saved, origin, network)
+  assert.equal(restored.endpoint, next)
+  assert.equal(restored.token, session.token)
+  assert.equal(
+    await audienceFor(fresh().settings, restored, ''),
+    await audienceFor(fresh().settings, session, ''),
+  )
+  assert.equal((await reconnectDevice((await readDevice())!, origin, network)).endpoint, next)
+  assert.equal(reads, 1)
+  assert.equal(f.paid(), 0)
+})
+test('电脑重启保留授权，主动断开后再次启动不会恢复旧令牌', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'mew-trust-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const grant = persistentGrant(folder)
+  const start = () =>
+    buildPhone({
+      ...persistentGrant(folder),
+      model: 'demo',
+      origins: [origin],
+      apiKey: 'dummy',
+      upstream: 'https://model.example/v1',
+      expiresAt: null,
+    })
+  let server = start()
+  const network: Fetcher = async (_, init) => {
+    const r = await server.inject({
+      url: '/v1/phone',
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json' },
+      payload: String(init?.body),
+    })
+    return new Response(r.body, { status: r.statusCode })
+  }
+  const relay = await pairPhone({ endpoint: address, invite: grant.invite }, network)
+  await server.close()
+  server = start()
+  await relayCall({ relay }, 'status', {})
+  await relayCall({ relay }, 'disconnect', {})
+  await server.close()
+  server = start()
+  await assert.rejects(relayCall({ relay }, 'status', {}), { status: 401 })
+  await server.close()
+})
+async function fixture(
+  t: TestContext,
+  expiresAt: number | null = Date.now() + 3600000,
+  addressId?: string,
+) {
   await removeDevice()
   const invite = issueInvite()
   let live = address
   let paid = 0
   const api = buildPhone({
+    addressId,
     invite,
     apiKey: 'upstream-secret',
     origins: [origin],

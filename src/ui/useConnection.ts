@@ -86,7 +86,7 @@ export function useConnection(paused: boolean, toast: Toast) {
         }
       } catch (e) {
         if (signal.aborted) return
-        if (!saved && !known.current) {
+        if (!saved && !known.current && !previous.remembered) {
           if (previous.relay && !previous.remembered) {
             if (e instanceof NetworkError && [401, 410].includes(e.status))
               update({ ...idle, phase: e.status === 410 ? 'expired' : 'revoked' })
@@ -97,7 +97,7 @@ export function useConnection(paused: boolean, toast: Toast) {
         if (newAddress) toast('未能验证新地址，原配对已保留。')
         update({ phase: 'offline', remembered: true })
         if (navigator.onLine && !document.hidden) {
-          const delays = [3000, 9000, 20000, 60000]
+          const delays = [3000, 9000, 15000, 30000]
           timeout.current = window.setTimeout(
             () => void check(),
             delays[Math.min(attempts.current++, delays.length - 1)],

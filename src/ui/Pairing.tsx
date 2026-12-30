@@ -23,7 +23,6 @@ export function PairSheet({
   close: () => void
   connected: (s: RelaySession, invite: string, remember: boolean) => Promise<void>
 }) {
-  const [remember, setRemember] = useState(true)
   const [link, setLink] = useState('')
   const [scanned, setScanned] = useState(initial)
   const invite = scanned ?? parsePair(link)
@@ -40,7 +39,7 @@ export function PairSheet({
     setError('')
     try {
       const result = await pairPhone(invite, fetch, controller.signal)
-      if (!controller.signal.aborted) await connected(result, invite.invite, remember)
+      if (!controller.signal.aborted) await connected(result, invite.invite, true)
     } catch (reason) {
       if (!controller.signal.aborted) setError(relayMessage(reason))
     } finally {
@@ -115,15 +114,7 @@ export function PairSheet({
       )}
       {invite && (
         <>
-          <label className="remember-line">
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={(e) => setRemember(e.target.checked)}
-              disabled={waiting}
-            />
-            <span>在此设备记住配对</span>
-          </label>
+          <p className="fine">此设备将记住电脑，重开自动连接。可在设置中解除配对。</p>
           <button className="primary" type="button" onClick={pair} disabled={!invite || waiting}>
             {waiting ? '正在连接…' : '确认配对'}
           </button>
@@ -164,6 +155,7 @@ export function ComputerPanel({
     return (
       <div className="panel pair-info">
         <b>{state.phase === 'joining' ? '正在恢复连接' : '已记住电脑 · 暂未连通'}</b>
+        <small>正在自动重连，请确认电脑已开机并联网，无需重复扫码。</small>
         <button
           className="soft-btn"
           disabled={state.phase === 'joining'}
@@ -247,6 +239,7 @@ export function ComputerPanel({
         <div>
           <b>{expired ? '试用已到期' : '已配对电脑'}</b>
           <small>{relay.model}</small>
+          {relay.directory && state.remembered && <small>已记住 · 地址变化自动重连</small>}
           {!expired && (
             <small>
               {[

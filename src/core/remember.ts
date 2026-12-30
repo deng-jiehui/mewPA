@@ -1,8 +1,41 @@
 import { EncryptJWT, jwtDecrypt } from 'jose'
 import { z } from 'zod'
-import { type Fetcher, NetworkError } from './http'
+import { type Fetcher, NetworkError, readText } from './http'
 import { channelKey, phoneTransport } from './phoneWire'
-import { checkBase, connection, type RelaySession, relayCall } from './relay'
+import { checkBase, connection, type RelaySession, relayCall, phoneApp } from './relay'
+
+const routeType = 'mewpa-address-v1'
+export async function addressRecord(invite: string, directory: string, endpoint: string) {
+  checkBase(endpoint)
+  return new EncryptJWT({ endpoint })
+    .setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: routeType })
+    .setIssuer(routeType)
+    .setAudience(directory)
+    .setIssuedAt()
+    .encrypt(await channelKey(invite))
+}
+async function discover(
+  root: string,
+  key: CryptoKey,
+  directory: string,
+  fetcher: Fetcher,
+  signal?: AbortSignal,
+) {
+  const url = root + 'route-' + directory + '.txt?t=' + Date.now()
+  const box = await readText(fetcher, url, { method: 'GET' }, signal, 6500)
+  if (box.length > 2048) throw Error('地址记录无效')
+  const { payload } = await jwtDecrypt(box.trim(), key, {
+    issuer: routeType,
+    audience: directory,
+    typ: routeType,
+    requiredClaims: ['iat'],
+    keyManagementAlgorithms: ['dir'],
+    contentEncryptionAlgorithms: ['A256GCM'],
+  })
+  const endpoint = z.string().parse(payload.endpoint)
+  checkBase(endpoint)
+  return endpoint
+}
 
 export type SavedDevice = { id: string; key: CryptoKey; box: string }
 const stamp = 'mewpa-remember-v1'
@@ -118,12 +151,43 @@ export async function reconnectDevice(
     throw Error('配对期限不匹配')
   if (details.expiresAt !== null && details.expiresAt <= now)
     throw new NetworkError(410, '临时服务已结束')
-  const endpoint = replacement ?? details.endpoint
+  let endpoint = replacement ?? details.endpoint
   checkBase(endpoint)
   const relay: RelaySession = { ...details, endpoint, transport: phoneTransport(endpoint, key, fetcher) }
   // 用原令牌验证状态。不会重新申请配对，也不会重新提交对话、上传附件或调用模型。
-  const status = await relayCall({ relay, signal }, 'status', {})
+  let status: unknown
+  try {
+    status = await relayCall({ relay, signal }, 'status', {})
+  } catch (error) {
+    signal?.throwIfAborted()
+    if (
+      replacement ||
+      !details.directory ||
+      (error instanceof NetworkError && [401, 410].includes(error.status))
+    )
+      throw error
+    // Pages 部署可能延迟。公共地址服务的错误不能被当作配对电脑撤销授权。
+    const tried = new Set([endpoint])
+    for (const root of [phoneApp, 'https://raw.githubusercontent.com/deng-jiehui/mewPA/gh-pages/']) {
+      signal?.throwIfAborted()
+      const found = await discover(root, key, details.directory, fetcher, signal).catch(() => undefined)
+      if (!found || tried.has(found)) continue
+      tried.add(found)
+      relay.endpoint = found
+      relay.transport = phoneTransport(found, key, fetcher)
+      try {
+        status = await relayCall({ relay, signal }, 'status', {})
+        endpoint = found
+        break
+      } catch (e) {
+        if (e instanceof NetworkError && [401, 410].includes(e.status)) throw e
+      }
+    }
+    signal?.throwIfAborted()
+    if (!status) throw Error('无法更新电脑地址')
+  }
   const live = z.object({ connection }).parse(status)
+  if (details.directory && live.connection.directory !== details.directory) throw Error('配对电脑已变更')
   Object.assign(relay, live.connection)
   signal?.throwIfAborted()
   if (endpoint !== details.endpoint) {

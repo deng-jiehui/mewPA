@@ -42,7 +42,7 @@ export async function audienceFor(settings: Settings, relay?: RelaySession, atta
   const recipient =
     attachmentKey === undefined
       ? value
-      : [...value, settings.model, relay ? relay.endpoint : attachmentKey.trim()]
+      : [...value, settings.model, relay ? (relay.directory ?? relay.endpoint) : attachmentKey.trim()]
   const hash = await crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify(recipient)))
   return Array.from(new Uint8Array(hash).slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('')
 }

@@ -126,6 +126,9 @@ export function buildRelay(options: RelayOptions) {
   const accounts = options.accounts.map((a) => new DeviceAccess(a))
   const send = options.fetcher ?? fetch
   const connection = {
+    ...(options.accounts.length === 1 && options.accounts[0].addressId
+      ? { directory: options.accounts[0].addressId }
+      : {}),
     model,
     expiresAt,
     ...(options.vision ? { vision: true } : {}),
@@ -332,7 +335,7 @@ export function buildRelay(options: RelayOptions) {
     )
   }
   app.addHook('onClose', async () => {
-    for (const account of accounts) account.revoke()
+    for (const account of accounts) account.close()
   })
   return app
 }
